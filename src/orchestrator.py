@@ -142,6 +142,8 @@ class Orchestrator:
     lossy_lookup: OwnedLookup | None = None
     config: OrchestratorConfig = field(default_factory=OrchestratorConfig)
     notify: Notify | None = None
+    # Pistas que el usuario pausó: se sueltan en el siguiente paso, sin detener el lote.
+    skip: Callable[[Track], bool] | None = None
     _last_search_at: float | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _rate_lock: threading.Lock = field(default_factory=threading.Lock)
@@ -149,6 +151,9 @@ class Orchestrator:
     def stop(self) -> None:
         """Detiene el lote desde otro hilo; lo que no terminó queda pendiente."""
         self._stop.set()
+
+    def _halted(self, track: Track | None) -> bool:
+        return self._stop.is_set() or (track is not None and self.skip is not None and self.skip(track))
 
     def _tell(self, track: Track, kind: str, text: str = "", *, done: int = 0, size: int = 0) -> None:
         if self.notify is not None:
@@ -410,6 +415,8 @@ class Orchestrator:
         lossy: dict[tuple[str, str], Candidate] = {}
         for i, query in enumerate(plan.passes + plan.fallback_passes):
             label = "buscando" if i < len(plan.passes) else "búsqueda de respaldo"
+            if self._halted(track):
+                raise _Stopped
             search_id = self._start_search(query)
             log.info("   %s: %s", label, query)
             self._tell(track, "find", f"Buscando: {query}")
@@ -417,7 +424,7 @@ class Orchestrator:
                 started = self.monotonic()
                 while True:
                     self.sleep(self.config.search_poll_sec)
-                    if self._stop.is_set():
+                    if self._halted(track):
                         raise _Stopped
                     status = self.client.search_status(search_id)
                     if self._search_done(status, self.monotonic() - started):
@@ -495,8 +502,8 @@ class Orchestrator:
         try:
             while True:
                 self.sleep(self.config.transfer_poll_sec)
-                if self._stop.is_set():
-                    self._cancel(cand, transfer)
+                if self._halted(track):
+                    self._cancel(cand, transfer or self._find_transfer(cand))
                     raise _Stopped
                 now = self.monotonic()
                 transfer = self._find_transfer(cand)
@@ -526,6 +533,8 @@ class Orchestrator:
             raise
 
     def _download(self, track: Track, cand: Candidate, *, allow_slow_cutoff: bool = False) -> AttemptResult:
+        if self._halted(track):
+            raise _Stopped
         before = self._snapshot()
         self._tell(track, "get", f"Elegido: {cand.file.extension.upper()} de {cand.file.size / 1e6:.0f} MB, "
                    f"de {cand.username}", size=cand.file.size)

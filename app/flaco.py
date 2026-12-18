@@ -10,6 +10,8 @@ import logging
 import os
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -51,6 +53,8 @@ class Api:
     def __init__(self, session: Session, store: AccountStore, manager: DownloadManager) -> None:
         self._session, self._store, self._manager = session, store, manager
         self._window: webview.Window | None = None
+        self._may_close = False
+        self._asked_at: float | None = None
 
     def inicio(self) -> dict[str, object]:
         account = self._store.load()
@@ -98,6 +102,42 @@ class Api:
 
     def pausar(self, si: bool) -> None:
         self._manager.pause(si is True)
+
+    def pausar_cancion(self, cancion: str, si: bool) -> None:
+        self._manager.pause_item(cancion, si is True)
+
+    # --- Cierre ---
+
+    def cerrar(self) -> None:
+        self._may_close = True
+        threading.Timer(0.3, self._destroy).start()  # deja que la página reciba la respuesta
+
+    def _destroy(self) -> None:
+        if self._window is not None:
+            self._window.destroy()
+
+    def _on_closing(self) -> bool:
+        """Corre en el hilo de la ventana: decide sin esperar a la red ni a la página."""
+        if self._may_close or (self._session.endpoint() is None and not self._manager.unfinished()):
+            return True
+        if self._asked_at is not None and time.monotonic() - self._asked_at > 5:
+            return True  # la página no contestó: nunca dejar una ventana imposible de cerrar
+        if self._asked_at is None:
+            self._asked_at = time.monotonic()
+            threading.Thread(target=self._ask, daemon=True).start()
+        return False
+
+    def _ask(self) -> None:
+        try:
+            downloads, uploads = self._manager.unfinished(), len(self.subidas())
+            if downloads or uploads:
+                assert self._window is not None
+                self._window.evaluate_js(f"askClose({downloads},{uploads})")
+                self._asked_at = None
+                return
+        except Exception:
+            logging.getLogger("flaco").exception("no se pudo preguntar antes de cerrar")
+        self.cerrar()
 
     def reintentar(self) -> None:
         self._manager.retry()
@@ -249,6 +289,7 @@ def main(argv: list[str]) -> int:
                               incoming=DATA / "slskd" / "descargas", state_dir=DATA / "cola")
     api = Api(session, store, manager)
     api._window = webview.create_window("FLACo", str(UI), js_api=api, width=1120, height=800, min_size=(760, 560))
+    api._window.events.closing += api._on_closing
     manager.start()
     try:
         webview.start()

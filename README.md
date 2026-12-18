@@ -6,7 +6,11 @@ Descarga listas de canciones en FLAC desde Soulseek. Le das un `.txt` con títul
 
 ## Instalador de Windows
 
-`FLACo-Setup.exe` aún no está publicado; aparecerá en [Releases](https://github.com/domingodb0112/FLACo/releases). Necesita Windows 10 (1809) u 11 de 64 bits. **No hace falta instalar Python ni slskd**: ya vienen incluidos, y no modifica el Python que tengas. Si falta Microsoft WebView2, el instalador lo descarga, así que necesitas internet.
+### [Descargar FLACo-Setup.exe](https://github.com/domingodb0112/FLACo/releases/latest/download/FLACo-Setup.exe)
+
+Ábrelo, instala y entra con tu cuenta de Soulseek. Para probar, usa la [lista de 50 canciones](https://github.com/domingodb0112/FLACo/releases/latest/download/lista_prueba_50.txt).
+
+Necesita Windows 10 (1809) u 11 de 64 bits. **No hace falta instalar Python ni slskd**: ya vienen incluidos, y no modifica el Python que tengas. Si falta Microsoft WebView2, el instalador lo descarga, así que necesitas internet.
 
 ### Si Windows muestra una alerta
 

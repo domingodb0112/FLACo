@@ -216,6 +216,8 @@ def test_pausa_cancela_y_al_reabrir_continua(tmp_path: Path) -> None:
     rig.api.polls_needed = 1
     rig.manager = rig.make()
     assert rig.states() == {"Uno": "wait"}
+    assert rig.manager.paused  # se cerró en pausa: espera a que el usuario continúe
+    rig.manager.pause(False)
     rig.run(rig.finished)
     assert rig.states() == {"Uno": "flac"}
 
@@ -234,6 +236,63 @@ def test_pausa_detiene_las_busquedas(tmp_path: Path) -> None:
     rig.wait(rig.finished)
     rig.manager.close()
     assert rig.states() == {"TQM": "flac"}
+
+
+def ids(rig: Rig) -> dict[str, str]:
+    rows = rig.manager.changes(0)["canciones"]
+    assert isinstance(rows, list)
+    return {r["t"]: r["id"] for r in rows}
+
+
+def test_pausar_una_cancion_de_un_amigo(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [remote("A\\Ana - Uno.flac"), remote("A\\Ana - Dos.flac", SIZE + 1), remote("B\\x.flac")])
+    rig.api.polls_needed = 10**9
+    rig.manager.add_folders("compa", ["A"])
+    rig.manager.start()
+    rig.wait(lambda: rig.states() == {"Uno": "get", "Dos": "get"})
+    rig.manager.pause_item(ids(rig)["Uno"], True)
+    rig.wait(lambda: rig.api.cancelled == ["t1"])
+    assert rig.manager.unfinished() == 1
+    rig.api.transfers = [t for t in rig.api.transfers if t.id != "t1"]
+    rig.api.polls_needed = 1
+    rig.wait(lambda: rig.states() == {"Uno": "paused", "Dos": "flac"})
+    rig.manager.pause_item(ids(rig)["Uno"], False)
+    rig.wait(rig.finished)
+    rig.manager.close()
+    assert rig.states() == {"Uno": "flac", "Dos": "flac"}
+
+
+def test_pausar_una_cancion_buscada_no_detiene_las_demas(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [remote("Fuerza Regida\\Fuerza Regida - TQM.flac"),
+                         remote("Shakira\\Shakira - Loba.flac", SIZE + 1)])
+    rig.api.polls_needed = 10**9
+    rig.manager.add_list("TQM - Fuerza Regida\nLoba - Shakira", "Mi lista", best_effort=True)
+    rig.manager.start()
+    rig.wait(lambda: rig.states() == {"TQM": "get", "Loba": "get"})
+    rig.manager.pause_item(ids(rig)["TQM"], True)
+    rig.wait(lambda: len(rig.api.cancelled) == 1)
+    rig.api.transfers = [t for t in rig.api.transfers if t.id not in rig.api.cancelled]
+    rig.api.polls_needed = 1
+    rig.wait(lambda: rig.states() == {"TQM": "paused", "Loba": "flac"})
+    rig.manager.pause_item(ids(rig)["TQM"], False)
+    rig.wait(rig.finished)
+    rig.manager.close()
+    assert rig.states() == {"TQM": "flac", "Loba": "flac"}
+
+
+def test_la_pausa_se_recuerda_al_reabrir(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [])
+    rig.manager.add_list("A - B\nC - D", "x", best_effort=True)
+    assert rig.manager.unfinished() == 2
+    rig.manager.pause_item(ids(rig)["A"], True)
+    rig.manager.pause(True)
+    rig.manager.close()
+    again = rig.make()
+    assert again.paused
+    assert again.unfinished() == 0
+    again.pause(False)
+    assert again.unfinished() == 1
+    assert not rig.make().paused
 
 
 def test_cola_danada_no_impide_abrir(tmp_path: Path) -> None:

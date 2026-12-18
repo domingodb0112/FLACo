@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 AUDIO = frozenset({"flac", "wav", "aiff", "aif", "alac", "mp3", "m4a", "ogg", "opus", "aac"})
 LOSSLESS = frozenset({"flac", "wav", "aiff", "aif", "alac"})
 FINAL = frozenset({"flac", "mp3", "miss", "fail", "own"})
+BATCH = 12  # canciones por tanda de búsqueda: lo nuevo o reanudado no espera a toda la lista
 WINDOW = 6  # archivos pedidos a la vez a un amigo
 MAX_TRIES = 3
 STALL_SEC = 120.0
@@ -171,8 +172,10 @@ class DownloadManager:
         self._samples: deque[tuple[float, int]] = deque(maxlen=12)
         self._shares: dict[str, tuple[RemoteFile, ...]] = {}
         self._threads: list[threading.Thread] = []
-        self._path = state_dir / "descargas.json"
+        self._path, self._pause_mark = state_dir / "descargas.json", state_dir / "en_pausa"
         state_dir.mkdir(parents=True, exist_ok=True)
+        if self._pause_mark.exists():  # se cerró en pausa: no arranca sola
+            self.pause(True)
         self._load()
 
     # --- Ciclo de vida ---
@@ -214,7 +217,7 @@ class DownloadManager:
         for item in self._items:
             self._rev += 1
             item.rev = self._rev
-            if item.state not in FINAL:
+            if item.state not in FINAL and item.state != "paused":
                 item.state, item.progress, item.received = "wait", 0, 0
 
     def _flush(self) -> None:
@@ -235,7 +238,8 @@ class DownloadManager:
             self._samples.append((now, self._received))
             t0, b0 = self._samples[0]
             speed = (self._received - b0) / (now - t0) if now > t0 else 0.0
-            left = sum(max(0, (i.size or GUESS_BYTES) - i.received) for i in self._items if i.state not in FINAL)
+            left = sum(max(0, (i.size or GUESS_BYTES) - i.received) for i in self._items
+                       if i.state not in FINAL and i.state != "paused")
             return {
                 "rev": self._rev, "pausado": self.paused, "velocidad": speed,
                 "restante": left / speed if speed > 10_000 else None,
@@ -249,7 +253,26 @@ class DownloadManager:
     def pause(self, on: bool) -> None:
         with self._lock:
             self.paused = on
-            (self._halt.set if on else self._halt.clear)()
+            if on:
+                self._halt.set()
+                self._pause_mark.touch()
+            else:
+                self._halt.clear()
+                self._pause_mark.unlink(missing_ok=True)
+
+    def pause_item(self, item_id: str, on: bool) -> None:
+        with self._lock:
+            item = next((i for i in self._items if i.id == item_id), None)
+            if item is None or item.state in FINAL or (item.state == "paused") is on:
+                return
+            self._set(item, "paused" if on else "wait", say="En pausa" if on else "Continúa")
+
+    def unfinished(self) -> int:
+        """Canciones que se están bajando o siguen en la fila (no cuenta las pausadas)."""
+        with self._lock:
+            if self.paused:
+                return 0
+            return sum(i.state not in FINAL and i.state != "paused" for i in self._items)
 
     def retry(self) -> int:
         with self._lock:
@@ -369,7 +392,7 @@ class DownloadManager:
         with self._lock:
             if state is not None:
                 item.state = state
-                if state in ("wait", "get"):
+                if state in ("wait", "get", "paused"):
                     item.progress = item.received = 0
                     item.label = ""
             if label is not None:
@@ -396,7 +419,7 @@ class DownloadManager:
         """Lo que no alcanzó a terminar vuelve a la cola."""
         with self._lock:
             for item in items:
-                if item.state not in FINAL and item.state != "wait":
+                if item.state not in FINAL and item.state not in ("wait", "paused"):
                     self._set(item, "wait")
 
     # --- Búsqueda en Soulseek ---
@@ -409,7 +432,7 @@ class DownloadManager:
         if client is None:
             return 3.0
         best = waiting[0].best_effort
-        batch = {i.track().dedup_key: i for i in waiting if i.best_effort is best}
+        batch = {i.track().dedup_key: i for i in [w for w in waiting if w.best_effort is best][:BATCH]}
         try:
             self._run_orchestrator(client, batch, best)
         except (SessionError, SlskdConnectionError, SlskdAuthError) as exc:
@@ -439,7 +462,7 @@ class DownloadManager:
 
         def step(track: Track, s: Step) -> None:
             item = batch.get(track.dedup_key)
-            if item is None:
+            if item is None or item.state == "paused":
                 return
             if s.kind == "progress":
                 self._bytes(item, s.done, s.size)
@@ -451,6 +474,10 @@ class DownloadManager:
         def nap(seconds: float) -> None:
             if self._halt.wait(seconds):
                 orch.stop()
+
+        def paused(track: Track) -> bool:
+            item = batch.get(track.dedup_key)
+            return item is not None and item.state == "paused"
 
         store.on_record = recorded
         flac = LibraryIndex.build(output)
@@ -465,7 +492,7 @@ class DownloadManager:
         config = replace(self._config, best_effort=best_effort)
         orch = Orchestrator(client=client, store=store, downloads_dir=self._incoming, output_dir=output,
                             monotonic=self._monotonic, sleep=nap, audio_checker=self._checker,
-                            owned_lookup=owned, lossy_lookup=owned_lossy, config=config, notify=step)
+                            owned_lookup=owned, lossy_lookup=owned_lossy, config=config, notify=step, skip=paused)
         orch.run(tracks)
 
     def _finish_search(self, item: Item, rec: TrackRecord) -> None:
@@ -520,6 +547,10 @@ class DownloadManager:
                     transfers.setdefault(t.filename, []).append(t)
                 now = self._monotonic()
                 for name, a in list(active.items()):
+                    if a.item.state == "paused":
+                        self._drop(client, transfers.get(name, []))
+                        del active[name]
+                        continue
                     outcome = self._advance(client, a, transfers.get(name, []), now)
                     if outcome is None:
                         continue
@@ -546,6 +577,8 @@ class DownloadManager:
     def _begin(self, client: DownloadsApi, user: str, item: Item, previous: list[Transfer],
                active: dict[str, _Active], now: float) -> bool:
         """Pide un archivo. False si el amigo no respondió."""
+        if item.state != "wait":
+            return True
         target = Path(item.target)
         if target.is_file() and target.stat().st_size == item.size:
             self._set(item, "own", say="Ya está en tu carpeta: se omite")
@@ -560,7 +593,9 @@ class DownloadManager:
                 self._failed(item, f"no se pudo encolar: {exc}")
                 return False
         kind = item.remote.rpartition(".")[2].upper()
-        self._set(item, "get", say=f"Pedida a {user}: {kind} de {megabytes(item.size)}")
+        with self._lock:
+            if item.state == "wait":  # si se pausó mientras se pedía, la siguiente vuelta la cancela
+                self._set(item, "get", say=f"Pedida a {user}: {kind} de {megabytes(item.size)}")
         known = frozenset(t.id for t in previous if t.state.is_terminal)
         active[item.remote] = _Active(item, known, now, last_progress=now)
         return True
@@ -595,6 +630,15 @@ class DownloadManager:
             return False
         self._set(item, "wait", say=f"{friendly(reason)}. Se intentará de nuevo")
         return True
+
+    @staticmethod
+    def _drop(client: DownloadsApi, transfers: list[Transfer]) -> None:
+        for t in transfers:
+            if not t.state.is_terminal:
+                try:
+                    client.cancel_download(t.username, t.id)
+                except SlskdError as exc:
+                    log.warning("no se pudo cancelar: %s", exc)
 
     def _cancel(self, client: DownloadsApi, user: str, active: dict[str, _Active]) -> None:
         for a in active.values():
