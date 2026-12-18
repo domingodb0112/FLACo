@@ -183,13 +183,17 @@ class Bridge:
         q = self._query(h, "r")
         try:
             length = int(h.headers.get("Content-Length", ""))
+        except ValueError:
+            length = 0
+        # Se lee antes de responder: si se cierra con datos sin leer, Windows puede perder la respuesta.
+        data = h.rfile.read(length) if 0 < length <= _MAX_BODY else b""
+        try:
             offset = int(q.get("f", "")) if q is not None else 0
         except ValueError:
-            q, length = None, 0
-        if q is None or not 0 < length <= _MAX_BODY:
+            q = None
+        if q is None or not data:
             h.close_connection = True
             self._head(h, 404, 0)
             return
-        data = h.rfile.read(length)
         ok = len(data) == length and self._write(q.get("i", ""), offset, data)
         self._head(h, 200 if ok else 409, 0)

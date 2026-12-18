@@ -26,6 +26,8 @@ nav button[aria-current=page]{background:var(--card);color:var(--text);font-weig
 .item .act.gone{visibility:hidden}
 .item .cut{width:92px}
 #songs.box{max-height:max(260px,50vh);overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 10px}#songs.box .item:last-child{border:0}
+.quick{background:var(--card);border-radius:12px;padding:18px 20px;margin-bottom:24px}.quick form{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}.quick form+form{grid-template-columns:1fr auto;margin-top:14px}.quick label span{display:block;font-weight:600;margin-bottom:5px}.quick .btn{min-width:124px}
+#qMsg{margin-top:12px}
 .sub{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}.sub h2{margin:0}
 dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:28px;width:min(460px,90vw)}
 dialog::backdrop{background:#000a}
@@ -42,7 +44,7 @@ section{max-width:980px;margin:auto}
 .btn:disabled{opacity:.45;cursor:default}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 textarea,input[type=text],input[type=password],input[type=search],select{width:100%;background:var(--side);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-textarea{height:300px;resize:vertical;line-height:1.7}
+textarea{height:210px;resize:vertical;line-height:1.7}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
 .drop{outline:2px dashed var(--mango);outline-offset:4px}
 .list{border-top:1px solid var(--line)}
@@ -80,7 +82,7 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
 #wiz form{width:min(500px,100%);background:var(--bg);border-radius:16px;padding:32px}
 #wiz h1{margin-bottom:6px}#wiz .soft{margin-bottom:22px}
 #demo{position:fixed;right:14px;bottom:12px;background:var(--warn);color:#2a2200;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:600;z-index:9;pointer-events:none}
-@media(max-width:780px){nav{width:150px}main{padding:22px 18px}.two{grid-template-columns:1fr}.song{grid-template-columns:minmax(0,1fr) 130px}}
+@media(max-width:780px){.quick form,.quick form+form{grid-template-columns:1fr}nav{width:150px}main{padding:22px 18px}.two{grid-template-columns:1fr}.song{grid-template-columns:minmax(0,1fr) 130px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -95,13 +97,19 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
 </nav>
 <main>
   <section id="add">
-    <div class="head"><div><h1>Agregar canciones</h1><p class="soft">Una por línea: Título — Artista. También puedes arrastrar un archivo .txt.</p></div></div>
+    <div class="head"><div><h1>Agregar canciones</h1><p class="soft">Busca una canción, pega un link de YouTube o agrega una lista.</p></div></div>
+    <div class="quick">
+      <form id="qForm"><label><span>Canción</span><input type="text" id="qT" autocomplete="off"></label><label><span>Artista</span><input type="text" id="qA" autocomplete="off"></label><button class="btn main" id="qGo">Descargar</button></form>
+      <form id="yForm"><label><span>¿La tienes en YouTube? Pega el link</span><input type="text" id="yUrl" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label><button class="btn" id="yGo">Leer link</button></form>
+      <p id="qMsg" role="status" hidden></p>
+    </div>
+    <h2 style="margin:0 0 2px">O agrega una lista</h2><p class="soft" style="margin-bottom:12px">Una por línea: Título — Artista. También puedes arrastrar un archivo .txt.</p>
     <div class="two">
       <div><textarea id="txt" aria-label="Lista de canciones" spellcheck="false"></textarea>
         <div class="row" style="margin-top:10px"><button class="btn" id="open">Abrir archivo .txt</button><input type="file" id="file" accept=".txt" hidden></div></div>
       <div><p id="count" style="font-weight:600;margin-bottom:8px"></p><div class="list" id="preview"></div></div>
     </div>
-    <div class="foot"><div class="row" style="gap:20px"><label class="row">Buscar en <select id="src" style="width:auto"></select></label><label class="row"><input type="checkbox" id="mp3" checked> Si no hay FLAC, guardar el mejor MP3</label></div><button class="btn main" id="start">Descargar</button></div>
+    <div class="foot"><div class="row" style="gap:20px"><label class="row">Buscar en <select id="src" style="width:auto"></select></label><label class="row"><input type="checkbox" id="mp3" checked> Si no hay FLAC, guardar el mejor MP3</label></div><button class="btn main" id="start">Descargar lista</button></div>
   </section>
 
   <section id="down" hidden>
@@ -211,7 +219,7 @@ async function preview(){const n=++readSeq;let p=parse(),total=p.length,bad=$('#
   if(api()){const r=await api().leer($('#txt').value);if(n!==readSeq)return;p=r.primeras;total=r.total;bad=r.malas}
   $('#count').textContent=total+(total===1?' canción lista':' canciones listas')+(bad?`, ${bad} sin artista`:'');
   $('#preview').replaceChildren(...p.slice(0,6).map(x=>songRow(x,el('span','st ok','Lista'))));
-  $('#start').disabled=!total;$('#start').textContent=total?`Descargar ${total}`:'Descargar'}
+  $('#start').disabled=!total;$('#start').textContent=total?`Descargar ${total}`:'Descargar lista'}
 $('#txt').value='1. Colgando en Tus Manos — Carlos Baute\n2. La Culebra — Banda Machos\n3. Rosa Pastel — Belanova\n4. El Sinaloense — Faraón de Chicago\n5. Las Nachas — Banda Machos';
 $('#txt').oninput=preview;
 const load=f=>f&&(listName=f.name.replace(/\.[^.]*$/,''),f.text()).then(t=>{$('#txt').value=t;preview()});
@@ -225,6 +233,25 @@ $('#start').onclick=async()=>{const a=api();if(!a){enqueue(parse());$('#txt').va
   const f=$('#src').value,r=await viaDirect(f,()=>a.agregar($('#txt').value,listName,$('#mp3').checked,f));
   if(!r.ok){note(r.error);return preview()}
   $('#txt').value='';listName='Mi lista';preview();note(r.nuevas+' agregadas');filter='all';go('down');sync()};
+
+// Una sola canción: escrita a mano o leída de un link de YouTube. La busca igual que las de una lista.
+function qSay(m,bad){const p=$('#qMsg');p.textContent=m||'';p.className=bad?'bad':'ok';p.hidden=!m}
+$('#qForm').onsubmit=async e=>{e.preventDefault();const clean=s=>s.trim().replace(/\s+[—–]\s+/g,' - '),t=clean($('#qT').value),a=clean($('#qA').value);
+  if(!t||!a){qSay('Escribe la canción y el artista.',true);return $(t?'#qA':'#qT').focus()}
+  const b=$('#qGo'),f=$('#src').value;let r={ok:true,nuevas:1};b.disabled=true;b.textContent='Agregando…';qSay();
+  try{if(api())r=await viaDirect(f,()=>api().agregar(`1. ${t} — ${a}`,'Mi lista',$('#mp3').checked,f))}
+  catch{r={ok:false,error:'La app no respondió. Inténtalo de nuevo.'}}finally{b.disabled=false;b.textContent='Descargar'}
+  if(!r.ok)return qSay(r.error,true);
+  if(!r.nuevas)return qSay('Esa canción ya está en tus descargas.',true);
+  $('#qT').value=$('#qA').value=$('#yUrl').value='';if(!api())return enqueue([{t,a}]);note('Agregada: '+t);filter='all';go('down');sync()};
+let reading=false;
+$('#yForm').onsubmit=async e=>{e.preventDefault();const u=$('#yUrl').value.trim(),b=$('#yGo');if(reading)return;if(!u)return $('#yUrl').focus();
+  if(!api())return note('Solo funciona dentro de la app');
+  reading=b.disabled=true;b.textContent='Leyendo…';qSay();let r;
+  try{r=await api().leer_link(u)}catch{r={ok:false,error:'La app no respondió. Inténtalo de nuevo.'}}finally{reading=b.disabled=false;b.textContent='Leer link'}
+  if(!r.ok)return qSay(r.error,true);
+  $('#qT').value=r.t;$('#qA').value=r.a;qSay('Revisa que la canción y el artista estén bien, y pulsa Descargar.');$('#qGo').focus()};
+$('#yUrl').addEventListener('paste',()=>setTimeout(()=>$('#yForm').requestSubmit()));
 
 const done=x=>ENDS.some(e=>e[0]===x.s);
 const say=(x,m)=>x.log.push([now(),m]);

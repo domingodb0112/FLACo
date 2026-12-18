@@ -2,7 +2,7 @@
 
 Descarga listas de canciones en FLAC desde Soulseek. Le das un `.txt` con títulos y artistas, y busca cada canción, elige el mejor archivo, comprueba que el FLAC no sea un MP3 convertido y guarda el avance para continuar después.
 
-> **Estado:** el descargador por línea de comandos funciona. La app de escritorio está en fase de prueba: ya inicia sesión, descarga listas y baja la música de un amigo.
+> **Estado:** el descargador por línea de comandos funciona. La app de escritorio está en fase de prueba: ya inicia sesión, descarga canciones sueltas o listas y baja la música de un amigo.
 
 ## Instalador de Windows
 
@@ -11,6 +11,14 @@ Descarga listas de canciones en FLAC desde Soulseek. Le das un `.txt` con títul
 Ábrelo, instala y entra con tu cuenta de Soulseek. Para probar, usa la [lista de 50 canciones](https://github.com/domingodb0112/FLACo/releases/latest/download/lista_prueba_50.txt).
 
 Necesita Windows 10 (1809) u 11 de 64 bits. **No hace falta instalar Python ni slskd**: ya vienen incluidos, y no modifica el Python que tengas. Si falta Microsoft WebView2, el instalador lo descarga, así que necesitas internet.
+
+### Agregar canciones
+
+En **Agregar canciones** tienes tres formas:
+
+- **Escribir la canción y el artista.**
+- **Pegar un link de YouTube.** FLACo lee el título del video, llena la canción y el artista, y tú los revisas antes de descargar. No baja el audio de YouTube: la canción se busca en Soulseek. Es un link por canción; no sirve con listas completas.
+- **Pegar una lista** o abrir un `.txt`, con una canción por línea: `Título — Artista`.
 
 ### Si usas VPN, desactívala
 
@@ -97,6 +105,7 @@ La música queda en `musica\` y los reportes de faltantes en `state\`.
 
 - Si marcas **Confiar en esta computadora**, la app guarda tu contraseña cifrada por Windows en un archivo local (`%LOCALAPPDATA%\FLACo\cuenta.json`) que solo funciona con tu usuario de esa PC. Si no, no la guarda. Solo se usa para entrar a Soulseek.
 - La app no comparte ninguna carpeta hasta que la elijas.
+- Si pegas un link de YouTube, la app le pide a YouTube el título de ese video. No usa tu cuenta de YouTube.
 - Si usas el descargador por comandos, nunca subas tu `.env` ni la carpeta `slskd`: contienen tu contraseña.
 - La carpeta que compartes es visible para todos los usuarios de Soulseek.
 - Descarga y comparte solo contenido para el que tengas derecho, según las leyes de tu país.

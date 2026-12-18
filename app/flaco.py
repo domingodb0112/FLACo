@@ -28,6 +28,7 @@ from src.direct import PREFIX, Assembler, Bridge, shared_files, split_signal  # 
 from src.downloads import AUDIO, DownloadManager, read_list  # noqa: E402
 from src.session import AccountStore, LoginError, Session, valid_username  # noqa: E402
 from src.slskd_client import SlskdClient, SlskdConnectionError, SlskdError  # noqa: E402
+from src.youtube import LinkError, look_up  # noqa: E402
 
 UI = (Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE) / "ui" / "index.html"
 SLSKD = ROOT / "slskd" / "slskd.exe"
@@ -100,6 +101,12 @@ class Api:
         r = read_list(texto, "lista")
         first = [{"t": t.title, "a": ", ".join(t.artists)} for t in r.tracks[:6]]
         return {"total": len(r.tracks), "malas": len(r.warnings), "primeras": first}
+
+    def leer_link(self, enlace: str) -> dict[str, object]:
+        def read() -> dict[str, object]:
+            found = look_up(enlace)
+            return {"t": found.title, "a": found.artist}
+        return self._friendly(read)
 
     def agregar(self, texto: str, nombre: str, mp3: bool, amigo: str) -> dict[str, object]:
         return self._count(lambda: self._manager.add_list(texto, nombre, best_effort=mp3 is True, friend=amigo), amigo)
@@ -311,7 +318,7 @@ class Api:
     def _friendly(self, action: Callable[[], dict[str, object]], friend: str = "") -> dict[str, object]:
         try:
             return {"ok": True, **action()}
-        except LoginError as exc:
+        except (LoginError, LinkError) as exc:
             return {"ok": False, "error": str(exc)}
         except SlskdError as exc:
             logging.getLogger("flaco").warning("%s", exc)

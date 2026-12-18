@@ -1,5 +1,5 @@
 ; Instalador de FLACo. Se compila con installer\build.ps1
-#define AppVer "0.3.0"
+#define AppVer "0.4.0"
 
 [Setup]
 AppId={{7D0F5C1E-3B52-4C7A-9E64-5A1C0B7F2D11}
