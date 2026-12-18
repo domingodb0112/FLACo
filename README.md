@@ -74,7 +74,7 @@ La música queda en `musica\` y los reportes de faltantes en `state\`.
 1. **Quien comparte:** en **Ajustes** elige la carpeta que comparte, en **Música de un amigo** escribe el usuario de su amigo y pulsa **Agregar amigo**, y deja FLACo abierto. Sin ese paso, Soulseek limita mucho a quien no comparte nada.
 2. **Quien descarga:** en **Música de un amigo** escribe el usuario y pulsa **Ver su música**. También puede pegar una lista en **Agregar canciones** y elegir **Buscar en: La música de...**
 
-Si no logran conectarse, al menos uno debe permitir FLACo (slskd) en el firewall y abrir el puerto TCP 50300 en su módem.
+**No hace falta abrir puertos.** Si sus módems bloquean la conexión normal, FLACo intenta una conexión directa y cifrada (WebRTC). Para eso, los dos deben tener la versión más nueva abierta y haberse agregado como amigos. Cada quien ve la IP del otro, los datos para conectarse viajan por mensaje privado de Soulseek y se consultan servidores STUN de Google y Cloudflare, que no reciben la música. En algunas redes muy restringidas puede no funcionar; ahí queda la opción de abrir el puerto TCP 50300 en el módem de uno de los dos.
 
 ## Construir el instalador
 

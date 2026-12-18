@@ -376,6 +376,35 @@ class SlskdClient:
         users = _list(self._json(self._request("GET", "/transfers/uploads"), "subidas"), "subidas")
         return tuple(t for u in users for t in _parse_transfers(u))
 
+    def send_message(self, username: str, text: str) -> None:
+        self._request("POST", f"/conversations/{quote(username, safe='')}", json_body=text)
+
+    def take_messages(self, prefix: str) -> tuple[tuple[str, str], ...]:
+        """Mensajes privados nuevos que empiezan con ``prefix``, marcándolos como leídos.
+
+        Los demás mensajes del usuario no se tocan. Los que llegaron estando desconectado se
+        descartan: son de intentos viejos.
+        """
+        out: list[tuple[str, str]] = []
+        for raw in _list(self._json(self._request("GET", "/conversations"), "mensajes"), "mensajes"):
+            chat = _obj(raw, "conversación")
+            if chat.get("hasUnAcknowledgedMessages") is not True:
+                continue
+            user = _str(chat, "username", "conversación")
+            path = f"/conversations/{quote(user, safe='')}"
+            detail = _obj(self._json(self._request("GET", path), "conversación"), "conversación")
+            for item in _list(detail.get("messages") or [], "conversación.messages"):
+                m = _obj(item, "mensaje")
+                text = m.get("message")
+                if not isinstance(text, str) or not text.startswith(prefix) or m.get("isAcknowledged") is True:
+                    continue
+                if str(m.get("direction", "In")).casefold() not in ("in", "0"):
+                    continue
+                self._request("PUT", f"{path}/{_int(m, 'id', 'mensaje')}")
+                if m.get("wasReplayed") is not True:
+                    out.append((user, text))
+        return tuple(out)
+
     def is_online(self, username: str) -> bool:
         path = f"/users/{quote(username, safe='')}/status"
         try:

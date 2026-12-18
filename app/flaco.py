@@ -6,6 +6,7 @@ Uso:  python app/flaco.py
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -23,7 +24,8 @@ ROOT = Path(sys.executable).parent if FROZEN else HERE.parent
 if not FROZEN:
     sys.path.insert(0, str(ROOT))
 
-from src.downloads import DownloadManager, read_list  # noqa: E402
+from src.direct import PREFIX, Assembler, Bridge, shared_files, split_signal  # noqa: E402
+from src.downloads import AUDIO, DownloadManager, read_list  # noqa: E402
 from src.session import AccountStore, LoginError, Session, valid_username  # noqa: E402
 from src.slskd_client import SlskdClient, SlskdConnectionError, SlskdError  # noqa: E402
 
@@ -34,7 +36,7 @@ DATA = Path(os.environ["LOCALAPPDATA"]) / "FLACo"
 CHECK_JS = """(() => {
   document.querySelector('#u').value = 'prueba'; document.querySelector('#p').value = 'x';
   document.querySelector('#wiz form').requestSubmit(); document.querySelector('#start').click();
-  return document.title + '|' + document.querySelectorAll('#songs .item').length;
+  return document.title + '|' + document.querySelectorAll('#songs .item').length + '|' + typeof direct.catalog;
 })()"""
 
 
@@ -55,11 +57,16 @@ class Api:
         self._window: webview.Window | None = None
         self._may_close = False
         self._asked_at: float | None = None
+        self._shared: dict[str, tuple[Path, int]] = {}
+        self._assembler = Assembler()
+        self._strangers: set[str] = set()
+        self._stop = threading.Event()
+        self._bridge = Bridge(find=lambda name: self._shared.get(name, (None, 0))[0], write=manager.direct_write)
 
     def inicio(self) -> dict[str, object]:
         account = self._store.load()
         return {"usuario": account.username if account else None, "amigos": list(self._store.friends()),
-                **self._folders()}
+                "puente": self._bridge.url, **self._folders()}
 
     def entrar(self, usuario: str, clave: str, recordar: bool) -> dict[str, object]:
         return self._try(lambda: self._session.login(usuario, clave, remember=recordar is True))
@@ -95,7 +102,7 @@ class Api:
         return {"total": len(r.tracks), "malas": len(r.warnings), "primeras": first}
 
     def agregar(self, texto: str, nombre: str, mp3: bool, amigo: str) -> dict[str, object]:
-        return self._count(lambda: self._manager.add_list(texto, nombre, best_effort=mp3 is True, friend=amigo))
+        return self._count(lambda: self._manager.add_list(texto, nombre, best_effort=mp3 is True, friend=amigo), amigo)
 
     def cambios(self, desde: int) -> dict[str, object]:
         return self._manager.changes(desde)
@@ -149,7 +156,8 @@ class Api:
 
     # --- Amigos ---
 
-    def ver_amigo(self, usuario: str) -> dict[str, object]:
+    def ver_amigo(self, usuario: str, con_catalogo: bool = False) -> dict[str, object]:
+        """con_catalogo: la página acaba de traer el catálogo por conexión directa."""
         def look() -> dict[str, object]:
             name = valid_username(usuario)
             client = self._client()
@@ -161,14 +169,16 @@ class Api:
                                      "y que tenga FLACo abierto.")
             finally:
                 client.close()
+            if self._manager.is_direct(name) and con_catalogo is not True:
+                raise SlskdConnectionError("se usa la conexión directa")
             groups = self._manager.browse(name)
             if not groups:
                 raise LoginError(f"{name} está conectado, pero no comparte música todavía.")
             return {"usuario": name, "carpetas": groups}
-        return self._friendly(look)
+        return self._friendly(look, usuario.strip())
 
     def bajar_amigo(self, usuario: str, carpetas: list[str]) -> dict[str, object]:
-        return self._count(lambda: self._manager.add_folders(usuario, carpetas))
+        return self._count(lambda: self._manager.add_folders(usuario, carpetas), usuario)
 
     def agregar_amigo(self, usuario: str) -> dict[str, object]:
         def add() -> dict[str, object]:
@@ -178,7 +188,88 @@ class Api:
     def quitar_amigo(self, usuario: str) -> dict[str, object]:
         return self._friendly(lambda: self._friends(f for f in self._store.friends() if f != usuario))
 
+    # --- Conexión directa ---
+
+    def directo_enviar(self, usuario: str, enlace: str, tipo: str, datos: str) -> dict[str, object]:
+        def send() -> dict[str, object]:
+            client = self._client()
+            if client is None or usuario not in self._store.friends():
+                raise LoginError("No hay conexión con Soulseek.")
+            try:
+                for text in split_signal(enlace, tipo, datos):
+                    client.send_message(usuario, text)
+            finally:
+                client.close()
+            return {}
+        return self._friendly(send)
+
+    def directo_indice(self, usuario: str) -> str:
+        if usuario not in self._store.friends():
+            return "[]"
+        share = self._store.folder("compartir")
+        self._shared = shared_files(share, AUDIO) if share is not None and share.is_dir() else {}
+        return json.dumps([[name, size] for name, (_, size) in self._shared.items()], ensure_ascii=False)
+
+    def directo_catalogo(self, usuario: str, texto: str) -> dict[str, object]:
+        def save() -> dict[str, object]:
+            rows = [(r[0], r[1]) for r in json.loads(texto)
+                    if isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and type(r[1]) is int]
+            self._manager.set_catalog(usuario, rows)
+            return {}
+        return self._friendly(save)
+
+    def directo_siguiente(self, usuario: str) -> dict[str, object] | None:
+        return self._manager.direct_next(usuario)
+
+    def directo_fin(self, cancion: str, error: str) -> None:
+        self._manager.direct_end(cancion, error)
+
+    def _watch(self) -> None:
+        """Lleva a la página las señales y los pendientes. Va en Python porque con la ventana
+        minimizada los temporizadores de la página se frenan."""
+        while not self._stop.wait(2.0):
+            try:
+                self._watch_once()
+            except SlskdError as exc:
+                logging.getLogger("flaco").info("mensajes: %s", exc)
+            except Exception:
+                if not self._stop.is_set():
+                    logging.getLogger("flaco").exception("error en la conexión directa")
+
+    def _watch_once(self) -> None:
+        client = self._client()
+        if client is None or self._window is None:
+            return
+        try:
+            received = client.take_messages(PREFIX)
+        finally:
+            client.close()
+        friends, signals = self._store.friends(), []
+        for user, text in received:
+            if user not in friends:
+                if user not in self._strangers:
+                    self._strangers.add(user)
+                    self._window.evaluate_js(f"stranger({json.dumps(user)})")
+                continue
+            signal = self._assembler.add(user, text)
+            if signal is not None:
+                signals.append({"u": user, "i": signal.id, "k": signal.kind, "d": signal.data})
+        if any(s["k"] == "o" for s in signals) and not self._shared:
+            self.directo_indice(str(signals[0]["u"]))
+        waiting = self._manager.direct_waiting()
+        if signals or waiting:
+            self._window.evaluate_js(f"direct.tick({json.dumps(signals)},{json.dumps(waiting)})")
+
+    def _shutdown(self) -> None:
+        self._stop.set()
+        self._bridge.close()
+
     def subidas(self) -> list[dict[str, object]]:
+        direct = [{"t": name, "a": user, "p": sent * 100 // size if size else 0}
+                  for user, name, sent, size in self._bridge.sending()]
+        return direct + self._soulseek_uploads()
+
+    def _soulseek_uploads(self) -> list[dict[str, object]]:
         client = self._client()
         if client is None:
             return []
@@ -194,24 +285,30 @@ class Api:
 
     def _friends(self, names: Iterable[str]) -> dict[str, object]:
         self._store.set_friends(names)
+        self._strangers.clear()
         self._session.apply_friends()
         return {"amigos": list(self._store.friends())}
 
     def _client(self) -> SlskdClient | None:
         return work_client(self._session)
 
-    def _count(self, action: Callable[[], int]) -> dict[str, object]:
-        return self._friendly(lambda: {"nuevas": action()})
+    def _count(self, action: Callable[[], int], friend: str = "") -> dict[str, object]:
+        return self._friendly(lambda: {"nuevas": action()}, friend)
 
-    def _friendly(self, action: Callable[[], dict[str, object]]) -> dict[str, object]:
+    def _friendly(self, action: Callable[[], dict[str, object]], friend: str = "") -> dict[str, object]:
         try:
             return {"ok": True, **action()}
         except LoginError as exc:
             return {"ok": False, "error": str(exc)}
         except SlskdError as exc:
             logging.getLogger("flaco").warning("%s", exc)
-            return {"ok": False, "error": "No se pudo leer la carpeta de tu amigo. Puede que su módem bloquee la "
-                                          "conexión; inténtenlo de nuevo en un momento."}
+            if friend and friend in self._store.friends():
+                return {"ok": False, "directo": True, "error": ""}
+            if friend:
+                return {"ok": False, "error": "Sus módems bloquean la conexión normal. Para conectarse directo, "
+                                              "agréguense los dos: tú pulsa Agregar amigo aquí, y que tu amigo haga "
+                                              "lo mismo con tu usuario. Luego vuelve a intentarlo."}
+            return {"ok": False, "error": "Se perdió la conexión con Soulseek. Inténtalo de nuevo en un momento."}
         except Exception:
             logging.getLogger("flaco").exception("error inesperado")
             return {"ok": False, "error": "Ocurrió un error inesperado. Inténtalo de nuevo."}
@@ -272,7 +369,7 @@ def self_test(out: Path) -> int:
             window.destroy()
 
     webview.start(check)
-    ok = results == ["FLACo|5", "audio OK", "slskd 0.26.2"]
+    ok = results == ["FLACo|5|function", "audio OK", "slskd 0.26.2"]
     out.write_text(f"{'OK' if ok else 'FALLA'} {results}", encoding="utf-8")
     return 0 if ok else 1
 
@@ -291,9 +388,11 @@ def main(argv: list[str]) -> int:
     api._window = webview.create_window("FLACo", str(UI), js_api=api, width=1120, height=800, min_size=(760, 560))
     api._window.events.closing += api._on_closing
     manager.start()
+    threading.Thread(target=api._watch, daemon=True).start()
     try:
         webview.start()
     finally:
+        api._shutdown()
         manager.close()
         session.stop()
     return 0

@@ -130,7 +130,7 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
     <div style="max-width:560px">
       <label class="f"><span>Cuenta de Soulseek</span><div class="pick"><input type="text" id="cUser" readonly><button class="btn" id="logout">Cambiar</button></div></label>
       <label class="f"><span>Guardar música en</span><div class="pick"><input type="text" value="Música\Descargas" readonly data-dir><button class="btn" data-pick="descargas">Elegir</button></div></label>
-      <label class="f"><span>Carpeta que compartes</span><div class="pick"><input type="text" value="Ninguna" readonly id="share"><button class="btn" data-pick="compartir">Elegir</button><button class="btn" id="unshare" hidden>Quitar</button></div><small>Cualquier usuario de Soulseek puede ver y descargar lo que haya aquí.</small></label>
+      <label class="f"><span>Carpeta que compartes</span><div class="pick"><input type="text" value="Ninguna" readonly data-share><button class="btn" data-pick="compartir">Elegir</button><button class="btn" data-unshare hidden>Quitar</button></div><small>Cualquier usuario de Soulseek puede ver y descargar lo que haya aquí.</small></label>
     </div>
   </section>
 </main>
@@ -141,12 +141,14 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
   <label class="f"><span>Contraseña</span><input type="password" id="p" required autocomplete="off"></label>
   <label class="trust"><input type="checkbox" id="trust" checked><span><strong>Confiar en esta computadora</strong><small>Entra sin pedirte la contraseña. Se guarda cifrada en un archivo que solo está en esta computadora. Desmárcala si la usan otras personas.</small></span></label>
   <label class="f"><span>Guardar música en</span><div class="pick"><input type="text" value="Música\Descargas" readonly data-dir><button type="button" class="btn" data-pick="descargas">Elegir</button></div></label>
+  <label class="f"><span>Carpeta que quieres compartir</span><div class="pick"><input type="text" value="Ninguna" readonly data-share><button type="button" class="btn" data-pick="compartir">Elegir</button><button type="button" class="btn" data-unshare hidden>Quitar</button></div><small>De aquí bajan música tus amigos y cualquier usuario de Soulseek. Elige solo una carpeta de música. Puedes dejarla en Ninguna.</small></label>
   <p id="err" role="alert" hidden></p><button class="btn main" id="enter" style="width:100%">Entrar</button>
 </form></div>
 <dialog id="bye" aria-labelledby="byeT"><h1 id="byeT">¿Seguro que quieres cerrar?</h1><p id="byeM"></p>
   <div class="row"><button class="btn" id="byeYes">Cerrar FLACo</button><button class="btn main" id="byeNo" autofocus>No cerrar</button></div></dialog>
 <div id="demo">Prototipo: datos de ejemplo</div>
 
+<script src="direct.js"></script>
 <script>
 // PROTOTIPO: nada de esto toca la red ni guarda credenciales. Todo es simulado.
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -175,7 +177,7 @@ const busy=(b,t)=>{$$('#wiz input,#wiz button').forEach(x=>x.disabled=b);$('#ent
 const fail=m=>{$('#err').textContent=m||'';$('#err').hidden=!m};
 function conn(ok,m){$('.conn').classList.toggle('off',!ok);$('#cState').textContent=ok?'Conectado':'Sin conexión';$('#cMsg').textContent=m||''}
 function enter(u){$('#who').textContent=$('#me').textContent=$('#cUser').value=u;$('#p').value='';online=true;conn(true);$('#wiz').hidden=true;go('add')}
-function dirs(d){$$('[data-dir]').forEach(i=>i.value=d.descargas);$('#share').value=d.compartir||'Ninguna';$('#unshare').hidden=!d.compartir}
+function dirs(d){$$('[data-dir]').forEach(i=>i.value=d.descargas);$$('[data-share]').forEach(i=>i.value=d.compartir||'Ninguna');$$('[data-unshare]').forEach(b=>b.hidden=!d.compartir)}
 async function connect(call){fail();busy(true,'Conectando…');let r;
   try{r=await call()}catch{r={ok:false,error:'La app no respondió. Ciérrala y vuelve a abrirla.'}}
   busy(false);if(r.ok&&r.usuario)enter(r.usuario);else{fail(r.error);(useSaved()?$('#enter'):$('#p')).focus()}}
@@ -184,14 +186,14 @@ $('#wiz form').onsubmit=e=>{e.preventDefault();const a=api(),u=$('#u').value,p=$
   if(!p&&useSaved()&&t)return connect(()=>a.entrar_guardada());
   if(!p){fail('Escribe tu contraseña.');return $('#p').focus()}
   connect(()=>a.entrar(u,p,t)).then(()=>{if(online){saved=t?u.trim():'';hint()}})};
-$('#logout').onclick=async e=>{e.preventDefault();online=false;if(api())await api().salir();saved='';$('#u').value='';hint();fail();$('#wiz').hidden=false;$('#u').focus()};
+$('#logout').onclick=async e=>{e.preventDefault();online=false;direct.reset();if(api())await api().salir();saved='';$('#u').value='';hint();fail();$('#wiz').hidden=false;$('#u').focus()};
 async function folder(call){if(!api())return note('Solo funciona dentro de la app');
-  const bs=$$('[data-pick],#unshare');bs.forEach(b=>b.disabled=true);
+  const bs=$$('[data-pick],[data-unshare]');bs.forEach(b=>b.disabled=true);
   try{const r=await call(api());dirs(r);if(!r.ok){conn(false,r.error);note('No se pudo aplicar el cambio')}}finally{bs.forEach(b=>b.disabled=false)}}
 $$('[data-pick]').forEach(b=>b.onclick=e=>{e.preventDefault();folder(a=>a.elegir_carpeta(b.dataset.pick))});
-$('#unshare').onclick=e=>{e.preventDefault();folder(a=>a.dejar_de_compartir())};
+$$('[data-unshare]').forEach(b=>b.onclick=e=>{e.preventDefault();folder(a=>a.dejar_de_compartir())});
 async function boot(){const a=api();if(!a||boot.done)return;boot.done=true;badge='';$('#demo').textContent='';songs=[];$('#ups').replaceChildren();$('#txt').value='';order();draw();preview();
-  const i=await a.inicio();dirs(i);setFriends(i.amigos);setInterval(sync,1000);setInterval(ups,4000);sync();if(i.usuario){$('#u').value=saved=i.usuario;hint();connect(()=>a.entrar_guardada())}
+  const i=await a.inicio();dirs(i);direct.start(i.puente);setFriends(i.amigos);setInterval(sync,1000);setInterval(ups,4000);sync();if(i.usuario){$('#u').value=saved=i.usuario;hint();connect(()=>a.entrar_guardada())}
   setInterval(async()=>{if(!online||closing)return;const s=await a.estado();if(online&&s.usuario)conn(s.conectado,s.mensaje)},8000)}
 addEventListener('pywebviewready',boot);boot();
 
@@ -213,7 +215,7 @@ addEventListener('drop',e=>{e.preventDefault();$('#txt').classList.remove('drop'
 function enqueue(list){const ends=['flac','mp3','fail','miss','own','flac'];songs=[...list.map((x,i)=>mk(x.t,x.a,ends[i%6])),...songs];paused=false;filter='all';go('down');order();draw()}
 $('#start').onclick=async()=>{const a=api();if(!a){enqueue(parse());$('#txt').value='';return preview()}
   $('#start').disabled=true;$('#start').textContent='Agregando…';
-  const r=await a.agregar($('#txt').value,listName,$('#mp3').checked,$('#src').value);
+  const f=$('#src').value,r=await viaDirect(f,()=>a.agregar($('#txt').value,listName,$('#mp3').checked,f));
   if(!r.ok){note(r.error);return preview()}
   $('#txt').value='';listName='Mi lista';preview();note(r.nuevas+' agregadas');filter='all';go('down');sync()};
 
@@ -286,14 +288,20 @@ $('#all').onchange=e=>{folders.forEach(f=>f.on=e.target.checked);drawF()};
 $('#fForm').onsubmit=e=>{e.preventDefault();const u=$('#fUser').value.trim();if(!u)return $('#fUser').focus();if(api())return see(u);$('#fName').textContent=u;$('#fBox').hidden=false;if(!friends.includes(u))friends.push(u);drawSaved();drawF()};
 const friends=[];
 const fErr=m=>{$('#friendErr').textContent=m||'';$('#friendErr').hidden=!m};
+// Si el módem bloquea la conexión normal, trae el catálogo por conexión directa y repite la acción.
+async function viaDirect(u,call,tell){const r=await call(false);if(r.ok||!r.directo)return r;if(tell)tell();
+  try{const c=await api().directo_catalogo(u,await direct.catalog(u));if(!c.ok)return c}
+  catch{return{ok:false,error:'No se logró la conexión directa con '+u+'. Revisen que los dos tengan abierta la versión más nueva de FLACo y que se hayan agregado como amigos. Luego vuelve a intentarlo.'}}
+  return call(true)}
+function stranger(u){go('friend');$('#fUser').value=u;fErr(u+' quiere bajar tu música. Si conoces a esta persona, pulsa Agregar amigo.');return true}
 function setFriends(l){friends.splice(0,friends.length,...l);drawSaved()}
 async function wait(b,t,call){const o=b.textContent;b.disabled=true;b.textContent=t;fErr();
   try{const r=await call();if(!r.ok)fErr(r.error);return r}catch{fErr('La app no respondió. Inténtalo de nuevo.');return{ok:false}}finally{b.disabled=false;b.textContent=o}}
-async function see(u){$('#fBox').hidden=true;const r=await wait($('#fSee'),'Buscando…',()=>api().ver_amigo(u));if(!r.ok)return;
+async function see(u){$('#fBox').hidden=true;const r=await wait($('#fSee'),'Buscando…',()=>viaDirect(u,c=>api().ver_amigo(u,c),()=>{$('#fSee').textContent='Conectando directo…'}));if(!r.ok)return;
   folders=r.carpetas.map(f=>({...f,on:true}));$('#fName').textContent=r.usuario;$('#fBox').hidden=false;drawF()}
 $('#fAdd').onclick=async()=>{const u=$('#fUser').value.trim();if(!u)return $('#fUser').focus();if(!api()){if(!friends.includes(u))friends.push(u);return drawSaved()}
   const r=await wait($('#fAdd'),'Agregando…',()=>api().agregar_amigo(u));if(r.ok){setFriends(r.amigos);note(u+' ya puede bajar tu música sin límites')}};
-async function drop(u){if(api()){const r=await api().quitar_amigo(u);if(r.ok)setFriends(r.amigos)}else setFriends(friends.filter(f=>f!==u))}
+async function drop(u){direct.drop(u);if(api()){const r=await api().quitar_amigo(u);if(r.ok)setFriends(r.amigos)}else setFriends(friends.filter(f=>f!==u))}
 function drawSaved(){$('#saved').replaceChildren(...(friends.length?[el('span','soft','Amigos guardados:')]:[]),...friends.map(u=>{const b=el('button','chip',u);b.onclick=()=>{$('#fUser').value=u;$('#fForm').requestSubmit()};
   const q=el('button','chip','Quitar');q.setAttribute('aria-label','Quitar a '+u);q.onclick=()=>drop(u);const g=el('span','group');g.append(b,q);return g}));
   const v=$('#src').value;$('#src').replaceChildren(...[['','Todo Soulseek'],...friends.map(f=>[f,'La música de '+f])].map(([k,t])=>{const o=el('option','',t);o.value=k;return o}));

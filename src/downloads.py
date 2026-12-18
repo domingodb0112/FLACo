@@ -48,6 +48,10 @@ _NUMBERED = re.compile(r"^\s*\d+\.\s")
 _DASH = re.compile(r"\s+[-–—]\s+")
 
 
+class CatalogNeeded(SlskdError):
+    """De este amigo se baja por conexión directa y aún no se ha pedido su catálogo."""
+
+
 class DownloadsApi(SlskdApi, Protocol):
     def browse(self, username: str) -> tuple[RemoteFile, ...]: ...
     def is_online(self, username: str) -> bool: ...
@@ -172,6 +176,9 @@ class DownloadManager:
         self._samples: deque[tuple[float, int]] = deque(maxlen=12)
         self._shares: dict[str, tuple[RemoteFile, ...]] = {}
         self._threads: list[threading.Thread] = []
+        self._direct_path = state_dir / "directos.json"
+        self._direct: set[str] = set()  # amigos a los que se llega por conexión directa
+        self._parts = state_dir / "partes"
         self._path, self._pause_mark = state_dir / "descargas.json", state_dir / "en_pausa"
         state_dir.mkdir(parents=True, exist_ok=True)
         if self._pause_mark.exists():  # se cerró en pausa: no arranca sola
@@ -204,6 +211,14 @@ class DownloadManager:
             self._closing.wait(delay)
 
     def _load(self) -> None:
+        try:
+            users = json.loads(self._direct_path.read_text(encoding="utf-8"))
+            self._direct = {u for u in users if isinstance(u, str)}
+        except (OSError, ValueError, TypeError):
+            self._direct = set()
+        self._load_queue()
+
+    def _load_queue(self) -> None:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
             names = {f.name for f in fields(Item)}
@@ -348,7 +363,92 @@ class DownloadManager:
             item.state = "own"
         return item
 
+    # --- Conexión directa: la página pide qué sigue y entrega los bloques ---
+
+    def is_direct(self, username: str) -> bool:
+        return username in self._direct
+
+    def set_catalog(self, username: str, files: Iterable[tuple[str, int]]) -> None:
+        """Catálogo recibido de un amigo por conexión directa."""
+        share = tuple(f for name, size in files if size > 0
+                      and (f := RemoteFile(filename=name, size=size)).extension in AUDIO)
+        with self._lock:
+            self._shares[username] = share
+            self._direct.add(username)
+            self._direct_path.write_text(json.dumps(sorted(self._direct)), encoding="utf-8")
+
+    def direct_waiting(self) -> list[str]:
+        if self.paused:
+            return []
+        return list(dict.fromkeys(i.friend for i in self._waiting(friend=True) if i.friend in self._direct))
+
+    def direct_next(self, username: str) -> dict[str, object] | None:
+        with self._lock:
+            while not self.paused and not self._closing.is_set():
+                item = next((i for i in self._waiting(friend=True) if i.friend == username), None)
+                if item is None:
+                    return None
+                target = Path(item.target)
+                if target.is_file() and target.stat().st_size == item.size:
+                    self._set(item, "own", say="Ya está en tu carpeta: se omite")
+                    continue
+                part = self._part(item)
+                have = part.stat().st_size if part.is_file() else 0
+                if have > item.size:
+                    part.unlink()
+                    have = 0
+                kind = item.remote.rpartition(".")[2].upper()
+                resumed = f", continúa desde {megabytes(have)}" if have else ""
+                what = f"{kind} de {megabytes(item.size)}{resumed}"
+                self._set(item, "get", say=f"Conexión directa con {username}: {what}")
+                item.received = have
+                return {"id": item.id, "p": item.remote, "from": have}
+        return None
+
+    def direct_write(self, item_id: str, offset: int, data: bytes) -> bool:
+        """Guarda un bloque. False: la canción se pausó o el bloque no corresponde."""
+        item = next((i for i in self._items if i.id == item_id), None)
+        if item is None or item.state != "get" or self._halt.is_set() or offset + len(data) > item.size:
+            return False
+        part = self._part(item)
+        part.parent.mkdir(parents=True, exist_ok=True)
+        with part.open("ab") as fh:
+            if fh.tell() != offset:
+                return False
+            fh.write(data)
+        self._bytes(item, offset + len(data), item.size)
+        return True
+
+    def direct_end(self, item_id: str, error: str) -> None:
+        item = next((i for i in self._items if i.id == item_id), None)
+        if item is None or item.state != "get":
+            return  # pausada o ya resuelta; la parte descargada se conserva
+        part = self._part(item)
+        if self._halt.is_set():
+            self._set(item, "wait")
+        elif error == "enlace":
+            self._set(item, "wait", say="Se cortó la conexión; continuará sola")
+        elif error:
+            self._failed(item, error)
+        elif not part.is_file() or part.stat().st_size != item.size:
+            part.unlink(missing_ok=True)
+            self._failed(item, "el archivo no llegó completo")
+        else:
+            problem = self._keep(item, part)
+            if problem:
+                part.unlink(missing_ok=True)
+                self._failed(item, problem)
+        self._flush()
+
+    def _part(self, item: Item) -> Path:
+        ext = sanitize_component(item.remote.rpartition(".")[2])
+        return self._parts / f"{item.id}.{ext}"
+
     def _fetch_share(self, username: str) -> tuple[RemoteFile, ...]:
+        if username in self._direct:
+            if username in self._shares:
+                return self._shares[username]
+            raise CatalogNeeded(username)
         client = self._connect()
         if client is None:
             raise SlskdConnectionError("sin conexión")
@@ -512,7 +612,7 @@ class DownloadManager:
     # --- Descarga de un amigo ---
 
     def _friend_once(self) -> float:
-        waiting = self._waiting(friend=True)
+        waiting = [i for i in self._waiting(friend=True) if i.friend not in self._direct]
         if not waiting:
             return 1.0
         client = self._connect()
@@ -650,8 +750,10 @@ class DownloadManager:
 
     def _store_file(self, item: Item) -> str:
         path = self._arrived(item)
-        if path is None:
-            return "el archivo no llegó completo"
+        return "el archivo no llegó completo" if path is None else self._keep(item, path)
+
+    def _keep(self, item: Item, path: Path) -> str:
+        """Revisa el archivo y lo pasa a la carpeta de música; devuelve el problema, si hubo."""
         ext = path.suffix.casefold().lstrip(".")
         if ext == "flac" and not has_flac_header(path):
             path.unlink()
