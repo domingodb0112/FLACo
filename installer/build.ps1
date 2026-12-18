@@ -20,7 +20,7 @@ $stage = Join-Path $Work 'stage'
 if (Test-Path $stage) { throw "Ya existe $stage; usa una carpeta de trabajo nueva" }
 New-Item -ItemType Directory $stage | Out-Null
 
-& $Python -m PyInstaller --noconfirm --noupx --log-level WARN --windowed --name FLACo `
+& $Python -m PyInstaller --noconfirm --noupx --log-level WARN --windowed --name FLACo --paths $root `
     --icon "$root\app\flaco.ico" --add-data "$root\app\ui;ui" `
     --distpath $stage --workpath "$Work\pyi" --specpath "$Work\pyi" "$root\app\flaco.py"
 if ($LASTEXITCODE) { throw 'Fallo PyInstaller' }

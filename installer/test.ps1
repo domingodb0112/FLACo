@@ -18,6 +18,6 @@ $a = Start-Process $exe -ArgumentList '--autoprueba', "`"$out`"" -PassThru
 $null = $a.Handle
 if (-not $a.WaitForExit(60000)) { $a.Kill(); Assert-That 'la app termina' $false }
 else { Assert-That "app instalada: $(if (Test-Path $out) { Get-Content $out })" ($a.ExitCode -eq 0) }
-$u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+$u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Work\uninstall.log`"" -Wait -PassThru
 Assert-That 'desinstalacion limpia' (($u.ExitCode -eq 0) -and -not (Test-Path $exe) -and -not (Test-Path $key) -and -not ($links | Where-Object { Test-Path $_ }))
 exit $script:bad

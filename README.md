@@ -2,7 +2,7 @@
 
 Descarga listas de canciones en FLAC desde Soulseek. Le das un `.txt` con títulos y artistas, y busca cada canción, elige el mejor archivo, comprueba que el FLAC no sea un MP3 convertido y guarda el avance para continuar después.
 
-> **Estado:** el descargador por línea de comandos funciona. La app de escritorio y su instalador son por ahora una demostración: abren la interfaz con datos simulados, sin descargar música.
+> **Estado:** el descargador por línea de comandos funciona. La app de escritorio está en desarrollo: el inicio de sesión ya es real, pero las descargas y "Música de un amigo" todavía muestran datos simulados.
 
 ## Instalador de Windows
 
@@ -82,7 +82,9 @@ Abre `app\ui\index.html` en el navegador. No se conecta a nada.
 
 ## Privacidad y uso responsable
 
-- Nunca subas tu `.env` ni la carpeta `slskd`: contienen tu contraseña.
+- Si marcas **Confiar en esta computadora**, la app guarda tu contraseña cifrada por Windows en un archivo local (`%LOCALAPPDATA%\FLACo\cuenta.json`) que solo funciona con tu usuario de esa PC. Si no, no la guarda. Solo se usa para entrar a Soulseek.
+- La app no comparte ninguna carpeta hasta que la elijas.
+- Si usas el descargador por comandos, nunca subas tu `.env` ni la carpeta `slskd`: contienen tu contraseña.
 - La carpeta que compartes es visible para todos los usuarios de Soulseek.
 - Descarga y comparte solo contenido para el que tengas derecho, según las leyes de tu país.
 
