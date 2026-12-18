@@ -6,6 +6,7 @@ lo que no terminó queda pendiente y continúa.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -36,7 +37,8 @@ log = logging.getLogger(__name__)
 
 AUDIO = frozenset({"flac", "wav", "aiff", "aif", "alac", "mp3", "m4a", "ogg", "opus", "aac"})
 LOSSLESS = frozenset({"flac", "wav", "aiff", "aif", "alac"})
-FINAL = frozenset({"flac", "mp3", "miss", "fail", "own"})
+FINAL = frozenset({"flac", "mp3", "miss", "fail", "own", "cancel"})
+HELD = frozenset({"paused", "cancel"})  # el usuario la detuvo: se suelta lo que esté en curso
 BATCH = 12  # canciones por tanda de búsqueda: lo nuevo o reanudado no espera a toda la lista
 WINDOW = 6  # archivos pedidos a la vez a un amigo
 MAX_TRIES = 3
@@ -278,9 +280,38 @@ class DownloadManager:
     def pause_item(self, item_id: str, on: bool) -> None:
         with self._lock:
             item = next((i for i in self._items if i.id == item_id), None)
-            if item is None or item.state in FINAL or (item.state == "paused") is on:
+            if item is None:
                 return
-            self._set(item, "paused" if on else "wait", say="En pausa" if on else "Continúa")
+            if on and item.state not in FINAL and item.state != "paused":
+                self._set(item, "paused", say="En pausa")
+            elif not on and item.state in HELD:
+                item.tries = 0
+                self._set(item, "wait", say="Continúa")
+
+    def cancel_item(self, item_id: str) -> None:
+        with self._lock:
+            self._cancel_items([i for i in self._items if i.id == item_id])
+        self._flush()
+
+    def cancel_all(self) -> int:
+        """Cancela todo lo que no terminó, también lo pausado. Lo ya descargado no se toca."""
+        with self._lock:
+            count = self._cancel_items(self._items)
+            self.pause(False)  # sin nada en la fila, lo que se agregue después debe arrancar solo
+        self._flush()
+        return count
+
+    def _cancel_items(self, items: Iterable[Item]) -> int:
+        chosen = [i for i in items if i.state not in FINAL]
+        for item in chosen:
+            self._set(item, "cancel", say="Cancelada")
+            self._discard_part(item)
+        return len(chosen)
+
+    def _discard_part(self, item: Item) -> None:
+        if item.friend in self._direct:
+            with contextlib.suppress(OSError):  # si se está escribiendo, se borra en direct_end
+                self._part(item).unlink(missing_ok=True)
 
     def unfinished(self) -> int:
         """Canciones que se están bajando o siguen en la fila (no cuenta las pausadas)."""
@@ -421,7 +452,11 @@ class DownloadManager:
 
     def direct_end(self, item_id: str, error: str) -> None:
         item = next((i for i in self._items if i.id == item_id), None)
-        if item is None or item.state != "get":
+        if item is None:
+            return
+        if item.state == "cancel":
+            self._discard_part(item)
+        if item.state != "get":
             return  # pausada o ya resuelta; la parte descargada se conserva
         part = self._part(item)
         if self._halt.is_set():
@@ -492,7 +527,7 @@ class DownloadManager:
         with self._lock:
             if state is not None:
                 item.state = state
-                if state in ("wait", "get", "paused"):
+                if state in ("wait", "get", "paused", "cancel"):
                     item.progress = item.received = 0
                     item.label = ""
             if label is not None:
@@ -557,12 +592,15 @@ class DownloadManager:
 
         def recorded(track: Track, rec: TrackRecord) -> None:
             item = batch.get(track.dedup_key)
-            if item is not None and rec.status is not TrackStatus.PENDING:
+            if item is None or rec.status is TrackStatus.PENDING:
+                return
+            saved = rec.status in (TrackStatus.DOWNLOADED, TrackStatus.LOW_QUALITY)
+            if item.state != "cancel" or saved:  # cancelada justo al terminar: el archivo sí se guardó
                 self._finish_search(item, rec)
 
         def step(track: Track, s: Step) -> None:
             item = batch.get(track.dedup_key)
-            if item is None or item.state == "paused":
+            if item is None or item.state in HELD:
                 return
             if s.kind == "progress":
                 self._bytes(item, s.done, s.size)
@@ -575,9 +613,9 @@ class DownloadManager:
             if self._halt.wait(seconds):
                 orch.stop()
 
-        def paused(track: Track) -> bool:
+        def held(track: Track) -> bool:
             item = batch.get(track.dedup_key)
-            return item is not None and item.state == "paused"
+            return item is not None and item.state in HELD
 
         store.on_record = recorded
         flac = LibraryIndex.build(output)
@@ -592,7 +630,7 @@ class DownloadManager:
         config = replace(self._config, best_effort=best_effort)
         orch = Orchestrator(client=client, store=store, downloads_dir=self._incoming, output_dir=output,
                             monotonic=self._monotonic, sleep=nap, audio_checker=self._checker,
-                            owned_lookup=owned, lossy_lookup=owned_lossy, config=config, notify=step, skip=paused)
+                            owned_lookup=owned, lossy_lookup=owned_lossy, config=config, notify=step, skip=held)
         orch.run(tracks)
 
     def _finish_search(self, item: Item, rec: TrackRecord) -> None:
@@ -647,7 +685,7 @@ class DownloadManager:
                     transfers.setdefault(t.filename, []).append(t)
                 now = self._monotonic()
                 for name, a in list(active.items()):
-                    if a.item.state == "paused":
+                    if a.item.state in HELD:
                         self._drop(client, transfers.get(name, []))
                         del active[name]
                         continue
@@ -724,12 +762,15 @@ class DownloadManager:
 
     def _failed(self, item: Item, reason: str) -> bool:
         """Registra el fallo; True si se volverá a intentar."""
-        item.tries += 1
-        if item.tries >= MAX_TRIES:
-            self._set(item, "fail", say=friendly(reason))
-            return False
-        self._set(item, "wait", say=f"{friendly(reason)}. Se intentará de nuevo")
-        return True
+        with self._lock:
+            if item.state == "cancel":
+                return False
+            item.tries += 1
+            if item.tries >= MAX_TRIES:
+                self._set(item, "fail", say=friendly(reason))
+                return False
+            self._set(item, "wait", say=f"{friendly(reason)}. Se intentará de nuevo")
+            return True
 
     @staticmethod
     def _drop(client: DownloadsApi, transfers: list[Transfer]) -> None:

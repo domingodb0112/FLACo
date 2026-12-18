@@ -113,6 +113,12 @@ class Api:
     def pausar_cancion(self, cancion: str, si: bool) -> None:
         self._manager.pause_item(cancion, si is True)
 
+    def cancelar_cancion(self, cancion: str) -> None:
+        self._manager.cancel_item(cancion)
+
+    def cancelar_todo(self) -> int:
+        return self._manager.cancel_all()
+
     # --- Cierre ---
 
     def cerrar(self) -> None:
@@ -125,7 +131,7 @@ class Api:
 
     def _on_closing(self) -> bool:
         """Corre en el hilo de la ventana: decide sin esperar a la red ni a la página."""
-        if self._may_close or (self._session.endpoint() is None and not self._manager.unfinished()):
+        if self._may_close:
             return True
         if self._asked_at is not None and time.monotonic() - self._asked_at > 5:
             return True  # la página no contestó: nunca dejar una ventana imposible de cerrar
@@ -135,16 +141,23 @@ class Api:
         return False
 
     def _ask(self) -> None:
+        """Pregunta siempre y de inmediato; las subidas se consultan por red y se avisan después."""
+        log = logging.getLogger("flaco")
         try:
-            downloads, uploads = self._manager.unfinished(), len(self.subidas())
-            if downloads or uploads:
-                assert self._window is not None
-                self._window.evaluate_js(f"askClose({downloads},{uploads})")
-                self._asked_at = None
-                return
+            assert self._window is not None
+            downloads = self._manager.unfinished()
+            self._window.evaluate_js(f"askClose({downloads},0)")
+            self._asked_at = None
         except Exception:
-            logging.getLogger("flaco").exception("no se pudo preguntar antes de cerrar")
-        self.cerrar()
+            log.exception("no se pudo preguntar antes de cerrar")
+            self.cerrar()
+            return
+        try:
+            uploads = len(self.subidas())
+            if uploads:
+                self._window.evaluate_js(f"closeInfo({downloads},{uploads})")
+        except Exception:
+            log.exception("no se pudo consultar quién está bajando música")
 
     def reintentar(self) -> None:
         self._manager.retry()

@@ -165,3 +165,21 @@ def test_la_cola_normal_no_toca_a_los_directos(tmp_path: Path) -> None:
     rig.manager.add_folders("compa", ["A"])
     assert rig.manager._friend_once() == 1.0
     assert rig.api.requested == []
+
+
+def test_cancelar_una_directa_borra_lo_parcial(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [])
+    m = rig.manager
+    m.set_catalog("compa", [("500\\A\\Ana - Uno.flac", 100), ("500\\B\\x.flac", 5)])
+    m.add_folders("compa", ["A"])
+    item = m.direct_next("compa")
+    assert item is not None
+    key = str(item["id"])
+    assert m.direct_write(key, 0, body(100)[:40])
+    assert len(list((tmp_path / "estado" / "partes").iterdir())) == 1
+    m.cancel_item(key)
+    assert not m.direct_write(key, 40, body(100)[40:])
+    m.direct_end(key, "")
+    assert rig.states() == {"Uno": "cancel"}
+    assert list((tmp_path / "estado" / "partes").iterdir()) == []
+    assert m.direct_waiting() == []

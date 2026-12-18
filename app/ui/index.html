@@ -24,6 +24,9 @@ nav button[aria-current=page]{background:var(--card);color:var(--text);font-weig
 #demo:empty{display:none}
 .item .act{width:104px;flex:none;padding:6px 0}
 .item .act.gone{visibility:hidden}
+.item .cut{width:92px}
+#songs.box{max-height:max(260px,50vh);overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 10px}#songs.box .item:last-child{border:0}
+.sub{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}.sub h2{margin:0}
 dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:28px;width:min(460px,90vw)}
 dialog::backdrop{background:#000a}
 dialog h1{font-size:21px;margin-bottom:10px}dialog .row{justify-content:flex-end;margin-top:22px}
@@ -103,12 +106,13 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
 
   <section id="down" hidden>
     <div class="head"><div><h1>Descargas</h1><p class="soft">Puedes cerrar la app: al volver, continúa donde se quedó.</p></div>
-      <div class="row"><button class="btn" id="folder">Abrir carpeta</button><button class="btn" id="retry">Reintentar faltantes</button><button class="btn main" id="pause">Pausar todo</button></div></div>
+      <div class="row"><button class="btn" id="folder">Abrir carpeta</button><button class="btn" id="retry">Reintentar faltantes</button><button class="btn" id="cancelAll">Cancelar todo</button><button class="btn main" id="pause">Pausar todo</button></div></div>
     <div class="total"><div class="row" style="justify-content:space-between"><p id="sum" class="num" style="font-weight:600"></p><p id="speed" class="num soft"></p></div>
       <div class="seg" id="seg" role="progressbar" aria-label="Progreso total" aria-valuemin="0" aria-valuemax="100"></div><div class="legend num" id="legend"></div></div>
-    <div class="row" id="filters" style="margin-bottom:14px"></div>
-    <p class="soft" style="margin-bottom:8px">Haz clic en una canción para ver su proceso.</p>
-    <div class="list" id="songs"></div><p class="soft" id="none" hidden style="padding:12px 4px">No hay canciones en este filtro.</p>
+    <div class="sub"><h2 id="listT">Ahora</h2><button class="btn num" id="more" aria-expanded="false" aria-controls="songs"></button></div>
+    <div id="details" hidden><div class="row" id="filters" style="margin-bottom:12px"></div>
+      <p class="soft" style="margin-bottom:8px">Haz clic en una canción para ver su proceso.</p></div>
+    <div class="list" id="songs"></div><p class="soft" id="none" hidden style="padding:12px 4px"></p>
     <h2>Están bajando tu música</h2><div class="list" id="ups"></div>
   </section>
 
@@ -144,8 +148,10 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
   <label class="f"><span>Carpeta que quieres compartir</span><div class="pick"><input type="text" value="Ninguna" readonly data-share><button type="button" class="btn" data-pick="compartir">Elegir</button><button type="button" class="btn" data-unshare hidden>Quitar</button></div><small>De aquí bajan música tus amigos y cualquier usuario de Soulseek. Elige solo una carpeta de música. Puedes dejarla en Ninguna.</small></label>
   <p id="err" role="alert" hidden></p><button class="btn main" id="enter" style="width:100%">Entrar</button>
 </form></div>
-<dialog id="bye" aria-labelledby="byeT"><h1 id="byeT">¿Seguro que quieres cerrar?</h1><p id="byeM"></p>
-  <div class="row"><button class="btn" id="byeYes">Cerrar FLACo</button><button class="btn main" id="byeNo" autofocus>No cerrar</button></div></dialog>
+<dialog id="bye" aria-labelledby="byeT"><h1 id="byeT">¿Estás seguro de que quieres cerrar?</h1><p id="byeM"></p>
+  <div class="row"><button class="btn" id="byeYes">OK</button><button class="btn main" id="byeNo" autofocus>Cancelar</button></div></dialog>
+<dialog id="cut" aria-labelledby="cutT"><h1 id="cutT">¿Cancelar todas las descargas?</h1><p id="cutM"></p>
+  <div class="row"><button class="btn" id="cutYes">Sí, cancelar todo</button><button class="btn main" id="cutNo" autofocus>No, seguir</button></div></dialog>
 <div id="demo">Prototipo: datos de ejemplo</div>
 
 <script src="direct.js"></script>
@@ -153,13 +159,14 @@ label.f small{color:var(--soft);display:block;margin-top:4px}
 // PROTOTIPO: nada de esto toca la red ni guarda credenciales. Todo es simulado.
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-const S={wait:['En espera','soft'],paused:['En pausa','warn'],find:['Buscando','soft'],get:['Descargando',''],check:['Revisando calidad','soft'],flac:['FLAC','ok'],mp3:['MP3 320','warn'],miss:['No encontrada','bad'],fail:['Fallida','bad'],own:['Ya la tenías','soft']};
-const ENDS=[['flac','FLAC','--ok'],['mp3','MP3','--warn'],['miss','No encontradas','--soft'],['fail','Fallidas','--bad'],['own','Ya las tenías','--own']];
+const S={wait:['En espera','soft'],paused:['En pausa','warn'],find:['Buscando','soft'],get:['Descargando',''],check:['Revisando calidad','soft'],flac:['FLAC','ok'],mp3:['MP3 320','warn'],miss:['No encontrada','bad'],fail:['Fallida','bad'],own:['Ya la tenías','soft'],cancel:['Cancelada','soft']};
+const ENDS=[['flac','FLAC','--ok'],['mp3','MP3','--warn'],['miss','No encontradas','--soft'],['fail','Fallidas','--bad'],['own','Ya las tenías','--own'],['cancel','Canceladas','--line']];
 const now=()=>new Date().toLocaleTimeString('es-MX',{hour12:false});
 const mk=(t,a,end)=>({t,a,end,s:'wait',p:0,k:0,log:[[now(),'Agregada a la lista']]});
 let songs=[];
 let speed=0, eta=null, listName='Mi lista';
-let paused=false, filter='all';
+let paused=false, filter='all', full=false;  // full: lista completa a la vista
+const NOW_MAX=5;
 let folders=[['Regional Mexicano',412,12.3],['Reggaeton',301,8.9],['Electronica',188,5.8],['Cumbia',121,3.4],['Rock',84,2.5],['Salsa',41,1.2],['Pop Dance',31,.9]].map(([n,c,g])=>({n,c,g,on:true}));
 
 function go(id){$$('main section').forEach(s=>s.hidden=s.id!==id);$$('nav button').forEach(b=>b.dataset.go===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
@@ -222,11 +229,12 @@ $('#start').onclick=async()=>{const a=api();if(!a){enqueue(parse());$('#txt').va
 const done=x=>ENDS.some(e=>e[0]===x.s);
 const say=(x,m)=>x.log.push([now(),m]);
 // Cada canción conserva su fila, para no perder el foco ni lo desplegado al actualizar.
-function node(x){if(x.n)return x.n;const n=x.n=el('div','item'),b=el('button','open'),top=el('div','top'),k=x.k2=el('button','btn act');x.r=el('div');x.l=el('ol','log num');x.l.hidden=true;x.seen=0;
-  b.setAttribute('aria-expanded','false');b.append(songRow(x,x.r));b.onclick=()=>{x.l.hidden=!x.l.hidden;b.setAttribute('aria-expanded',!x.l.hidden)};k.onclick=()=>hold(x);top.append(b,k);n.append(top,x.l);return n}
-async function hold(x){const on=x.s!=='paused';if(api()){await api().pausar_cancion(x.id,on);return sync()}x.s=on?'paused':'wait';say(x,on?'En pausa':'Continúa');draw()}
+function node(x){if(x.n)return x.n;const n=x.n=el('div','item'),b=el('button','open'),top=el('div','top'),k=x.k2=el('button','btn act'),c=x.k3=el('button','btn act cut','Cancelar');c.setAttribute('aria-label','Cancelar '+x.t);c.onclick=()=>cancel(x);x.r=el('div');x.l=el('ol','log num');x.l.hidden=true;x.seen=0;
+  b.setAttribute('aria-expanded','false');b.append(songRow(x,x.r));b.onclick=()=>{x.l.hidden=!x.l.hidden;b.setAttribute('aria-expanded',!x.l.hidden)};k.onclick=()=>hold(x);top.append(b,k,c);n.append(top,x.l);return n}
+async function cancel(x){if(api()){await api().cancelar_cancion(x.id);return sync()}x.s='cancel';say(x,'Cancelada');draw()}
+async function hold(x){const on=!HELD.includes(x.s);if(api()){await api().pausar_cancion(x.id,on);return sync()}x.s=on?'paused':'wait';say(x,on?'En pausa':'Continúa');draw()}
 function order(){$('#songs').replaceChildren(...songs.map(node))}
-const ACTIVE=['find','get','check'];
+const ACTIVE=['find','get','check'], HELD=['paused','cancel'];
 const hit=(k,x)=>k==='all'||(k==='act'?ACTIVE.includes(x.s):x.s===k);
 const chips=[['all','Todas'],['act','En curso'],['paused','En pausa'],...ENDS].map(([k,l])=>{const b=el('button','chip num');b.onclick=()=>{filter=k;draw()};$('#filters').append(b);return{k,l,b}});
 const segs=ENDS.map(([k,l,c])=>{const i=el('i'),s=el('span');i.style.background=`var(${c})`;s.style.setProperty('--c',`var(${c})`);$('#seg').append(i);$('#legend').append(s);return{k,l,i,s}});
@@ -235,16 +243,20 @@ function draw(){
   $('#sum').textContent=n?`${d} de ${n} terminadas, ${Math.round(d/n*100)} %`+(paused&&d<n?' (en pausa)':''):'Aún no hay descargas';
   $('#speed').textContent=paused||!act?'':api()?rate():`${(act*2.4).toFixed(1)} MB/s, faltan unos ${Math.max(1,Math.ceil((n-d)*.4))} min`;
   $('#seg').setAttribute('aria-valuenow',n?Math.round(d/n*100):0);
-  segs.forEach(g=>{const c=cnt(g.k);g.i.style.width=(n?c/n*100:0)+'%';g.s.textContent=`${g.l} ${c}`});
-  chips.forEach(c=>{c.b.textContent=`${c.l} ${songs.filter(x=>hit(c.k,x)).length}`;c.b.setAttribute('aria-pressed',filter===c.k)});
-  $('#nDown').textContent=n-d||'';$('#pause').textContent=paused?'Continuar':'Pausar todo';$('#pause').disabled=d===n;
+  segs.forEach(g=>{const c=cnt(g.k);g.i.style.width=(n?c/n*100:0)+'%';g.s.textContent=`${g.l} ${c}`;g.s.hidden=!c});
+  chips.forEach(c=>{c.b.textContent=`${c.l} ${songs.filter(x=>hit(c.k,x)).length}`;c.b.setAttribute('aria-pressed',filter===c.k);c.b.hidden=c.k!=='all'&&filter!==c.k&&!songs.some(x=>hit(c.k,x))});
+  $('#nDown').textContent=n-d||'';$('#pause').textContent=paused?'Continuar':'Pausar todo';$('#pause').disabled=$('#cancelAll').disabled=d===n;
   $('#retry').disabled=!songs.some(x=>x.s==='miss'||x.s==='fail');
-  let vis=0;songs.forEach(x=>{node(x).hidden=!hit(filter,x);vis+=!x.n.hidden;if(x.same)return;x.same=!!x.id;
-    x.k2.textContent=x.s==='paused'?'Continuar':'Pausar';x.k2.classList.toggle('gone',done(x));x.k2.setAttribute('aria-label',x.k2.textContent+' '+x.t);
+  let vis=0;songs.forEach(x=>{node(x).hidden=full?!hit(filter,x):!ACTIVE.includes(x.s)||vis>=NOW_MAX;vis+=!x.n.hidden;if(x.same)return;x.same=!!x.id;
+    x.k2.textContent=x.s==='paused'?'Continuar':x.s==='cancel'?'Descargar':'Pausar';x.k2.classList.toggle('gone',done(x)&&x.s!=='cancel');x.k3.classList.toggle('gone',done(x));x.k2.setAttribute('aria-label',x.k2.textContent+' '+x.t);
     x.r.className='st num '+S[x.s][1];x.r.textContent=(x.label||S[x.s][0])+(x.s==='get'?` ${x.p} %`:'');
     if(x.s==='get'){const b=el('div','bar'),i=el('i');i.style.width=x.p+'%';b.append(i);x.r.append(b)}
     for(;x.seen<x.log.length;x.seen++){const li=el('li');li.append(el('time','',x.log[x.seen][0]),el('span','',x.log[x.seen][1]));x.l.append(li)}});
+  $('#details').hidden=!full;$('#songs').classList.toggle('box',full&&vis>0);$('#listT').textContent=full?'Todas las canciones':'Ahora';
+  $('#more').hidden=!n;$('#more').textContent=full?'Ocultar lista':`Ver todas (${n})`;$('#more').setAttribute('aria-expanded',full);
+  $('#none').textContent=full?'No hay canciones en este filtro.':!n?'Agrega canciones para empezar.':d===n?'No queda nada por descargar.':paused||songs.every(x=>done(x)||x.s==='paused')?'Todo está en pausa.':'Esperando para continuar…';
   $('#none').hidden=vis>0}
+$('#more').onclick=()=>{full=!full;filter='all';draw()};
 function step(x){
   if(x.s==='wait'){if(x.end==='own'){x.s='own';say(x,'Ya está en tu biblioteca: se omite');return}x.s='find';x.k=0;say(x,`Buscando: ${x.a} ${x.t}`);return}
   if(x.s==='find'){x.k++;
@@ -256,16 +268,21 @@ function step(x){
   if(x.s==='get'){x.p=Math.min(100,x.p+12+Math.floor(Math.random()*14));if(x.p===100){x.s='check';say(x,'Descarga completa, revisando calidad')}return}
   if(x.s==='check'){x.s=x.end;say(x,x.end==='flac'?'FLAC real comprobado':'Guardada en MP3 porque no había FLAC');say(x,'Guardada en tu carpeta de música')}}
 $('#pause').onclick=async()=>{paused=!paused;draw();if(api()){await api().pausar(paused);sync()}};
+$('#cancelAll').onclick=()=>{const n=songs.filter(x=>!done(x)).length;if(!n)return;
+  $('#cutM').textContent=(n===1?'Se cancelará 1 canción que falta.':`Se cancelarán las ${n} canciones que faltan.`)+' Las que ya se descargaron se quedan en tu carpeta.';$('#cut').showModal()};
+$('#cutNo').onclick=()=>$('#cut').close();
+$('#cutYes').onclick=async()=>{$('#cut').close();if(api()){await api().cancelar_todo();return sync()}songs.forEach(x=>{if(!done(x)){x.s='cancel';say(x,'Cancelada')}});paused=false;draw()};
 $('#retry').onclick=async()=>{if(api()){await api().reintentar();return sync()}songs.forEach(x=>{if(x.s==='miss'||x.s==='fail'){x.s='wait';x.p=0;x.end='flac';say(x,'Reintentando')}});paused=false;draw()};
 $('#folder').onclick=()=>api()?api().abrir_carpeta():note('Solo funciona dentro de la app');
 setInterval(()=>{if(api()||paused||songs.every(done))return;songs.filter(x=>!done(x)&&x.s!=='paused').slice(0,3).forEach(step);draw()},900);
 [['Canción de ejemplo A','amigo_1, Cumbia',64],['Canción de ejemplo B','amigo_1, Cumbia',21]].forEach(([t,a,p])=>{const s=el('div','st num',`Enviando ${p} %`),b=el('div','bar'),i=el('i');i.style.width=p+'%';b.append(i);s.append(b);$('#ups').append(songRow({t,a},s))});
 
-// La app la llama al pulsar la X si hay algo en curso.
-function askClose(down,up){const m=[];
+// La app llama a askClose al pulsar la X, y luego a closeInfo si alguien está bajando mi música.
+function closeInfo(down,up){const m=[];
   if(down)m.push((down===1?'Falta 1 canción':'Faltan '+down+' canciones')+' por descargar. Se cancelará lo que esté a medias; al volver a abrir FLACo, continuará con lo que falta.');
   if(up)m.push('Alguien está bajando tu música y se le cortará.');
-  $('#byeM').textContent=m.join(' ');if(!$('#bye').open)$('#bye').showModal();return true}
+  $('#byeM').textContent=m.join(' ')||'FLACo se desconectará de Soulseek.';return true}
+function askClose(down,up){closeInfo(down,up);if(!$('#bye').open)$('#bye').showModal();return true}
 $('#byeNo').onclick=()=>$('#bye').close();
 $('#byeYes').onclick=()=>{$('#byeYes').disabled=true;$('#byeYes').textContent='Cerrando…';closing=true;if(api())api().cerrar()};
 // --- Datos reales (solo dentro de la app) ---

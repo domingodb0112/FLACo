@@ -127,6 +127,9 @@ class Rig:
     def finished(self) -> bool:
         return all(s in ("flac", "mp3", "miss", "fail", "own") for s in self.states().values())
 
+    def finished_or_cancelled(self) -> bool:
+        return all(s in ("flac", "cancel") for s in self.states().values())
+
 
 def test_carpetas_de_un_amigo(tmp_path: Path) -> None:
     rig = Rig(tmp_path, [remote("Salsa\\Ana - Uno.flac"), remote("Salsa\\Vieja\\Ana - Dos.flac", SIZE + 1),
@@ -278,6 +281,56 @@ def test_pausar_una_cancion_buscada_no_detiene_las_demas(tmp_path: Path) -> None
     rig.wait(rig.finished)
     rig.manager.close()
     assert rig.states() == {"TQM": "flac", "Loba": "flac"}
+
+
+def test_cancelar_una_cancion_de_un_amigo(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [remote("A\\Ana - Uno.flac"), remote("A\\Ana - Dos.flac", SIZE + 1), remote("B\\x.flac")])
+    rig.api.polls_needed = 10**9
+    rig.manager.add_folders("compa", ["A"])
+    rig.manager.start()
+    rig.wait(lambda: rig.states() == {"Uno": "get", "Dos": "get"})
+    rig.manager.cancel_item(ids(rig)["Uno"])
+    rig.wait(lambda: rig.api.cancelled == ["t1"])
+    rig.api.transfers = [t for t in rig.api.transfers if t.id != "t1"]
+    rig.api.polls_needed = 1
+    rig.wait(rig.finished_or_cancelled)
+    assert rig.states() == {"Uno": "cancel", "Dos": "flac"}
+    rig.manager.pause_item(ids(rig)["Uno"], False)  # botón Descargar de una cancelada
+    rig.wait(rig.finished)
+    rig.manager.close()
+    assert rig.states() == {"Uno": "flac", "Dos": "flac"}
+
+
+def test_cancelar_todo_lo_buscado(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [remote("Fuerza Regida\\Fuerza Regida - TQM.flac")])
+    rig.api.polls_needed = 10**9
+    rig.manager.add_list("TQM - Fuerza Regida\nLoba - Shakira", "Mi lista", best_effort=True)
+    rig.manager.pause_item(ids(rig)["Loba"], True)
+    rig.manager.start()
+    rig.wait(lambda: rig.states() == {"TQM": "get", "Loba": "paused"})
+    assert rig.manager.cancel_all() == 2
+    rig.wait(lambda: rig.api.cancelled == ["t1"])
+    rig.manager.close()
+    assert rig.states() == {"TQM": "cancel", "Loba": "cancel"}
+    assert rig.manager.unfinished() == 0
+    rig.manager = rig.make()  # al reabrir no vuelven solas
+    assert rig.states() == {"TQM": "cancel", "Loba": "cancel"}
+    assert rig.manager.retry() == 0
+    assert rig.manager.add_list("TQM - Fuerza Regida", "Mi lista", best_effort=True) == 1
+    assert rig.states() == {"TQM": "wait", "Loba": "cancel"}
+
+
+def test_cancelar_todo_quita_la_pausa_y_respeta_lo_terminado(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, [remote("A\\Ana - Uno.flac"), remote("B\\x.flac")])
+    rig.manager.add_folders("compa", ["A"])
+    rig.run(rig.finished)
+    rig.manager = rig.make()
+    rig.manager.add_list("A - B", "x", best_effort=True)
+    rig.manager.pause(True)
+    assert rig.manager.cancel_all() == 1
+    assert not rig.manager.paused
+    assert rig.states() == {"Uno": "flac", "A": "cancel"}
+    assert (rig.out / "compa" / "A" / "Ana - Uno.flac").is_file()
 
 
 def test_la_pausa_se_recuerda_al_reabrir(tmp_path: Path) -> None:
