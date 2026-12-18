@@ -21,6 +21,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
+from typing import Self
 
 from src.parser import Track
 
@@ -98,7 +99,7 @@ class StateStore:
         self._lock = threading.RLock()
 
     @classmethod
-    def open(cls, path: Path, *, clock: Callable[[], datetime]) -> StateStore:
+    def open(cls, path: Path, *, clock: Callable[[], datetime]) -> Self:
         if not path.parent.is_dir():
             raise FileNotFoundError(f"La carpeta de estado no existe: {path.parent}")
         if not path.exists():

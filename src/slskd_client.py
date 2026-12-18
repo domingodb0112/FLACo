@@ -17,7 +17,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import cast
 from urllib.parse import quote
@@ -127,6 +127,7 @@ class Transfer:
     raw_state: str
     size: int
     bytes_transferred: int
+    error: str = ""
 
 
 # --- Validación de JSON -----------------------------------------------------------
@@ -209,6 +210,26 @@ def _parse_peer(raw: object) -> PeerResponse:
     )
 
 
+def _parse_transfers(raw_user: object) -> tuple[Transfer, ...]:
+    out: list[Transfer] = []
+    for d in _list(_obj(raw_user, "transferencias").get("directories", []), "transferencias.directories"):
+        for raw in _list(_obj(d, "directorio").get("files", []), "directorio.files"):
+            f = _obj(raw, "transferencia")
+            raw_state = _str(f, "state", "transferencia")
+            error = f.get("exception")
+            out.append(Transfer(
+                id=_str(f, "id", "transferencia"),
+                username=_str(f, "username", "transferencia"),
+                filename=_str(f, "filename", "transferencia"),
+                state=map_transfer_state(raw_state),
+                raw_state=raw_state,
+                size=_int(f, "size", "transferencia", 0),
+                bytes_transferred=_int(f, "bytesTransferred", "transferencia", 0),
+                error=error if isinstance(error, str) else "",
+            ))
+    return tuple(out)
+
+
 # --- Cliente ----------------------------------------------------------------------
 
 
@@ -249,12 +270,14 @@ class SlskdClient:
         self.close()
 
     def _request(self, method: str, path: str, *, json_body: object = None,
-                 params: dict[str, str] | None = None, retry_server_errors: bool = True) -> httpx.Response:
+                 params: dict[str, str] | None = None, retry_server_errors: bool = True,
+                 timeout: float | None = None) -> httpx.Response:
         what = f"{method} {path}"
         attempt = 0
         while True:
             try:
-                resp = self._http.request(method, path, json=json_body, params=params)
+                resp = self._http.request(method, path, json=json_body, params=params,
+                                          timeout=self._http.timeout if timeout is None else timeout)
             except httpx.TimeoutException as exc:
                 error: SlskdError = SlskdTimeoutError(f"{what}: slskd no respondió a tiempo")
                 cause: Exception = exc
@@ -346,21 +369,34 @@ class SlskdClient:
             resp = self._request("GET", path)
         except SlskdNotFoundError:
             return ()
-        data = _obj(self._json(resp, "descargas"), "descargas")
-        out: list[Transfer] = []
-        for d in _list(data.get("directories", []), "descargas.directories"):
-            for raw in _list(_obj(d, "directorio").get("files", []), "directorio.files"):
-                f = _obj(raw, "transferencia")
-                raw_state = _str(f, "state", "transferencia")
-                out.append(Transfer(
-                    id=_str(f, "id", "transferencia"),
-                    username=_str(f, "username", "transferencia"),
-                    filename=_str(f, "filename", "transferencia"),
-                    state=map_transfer_state(raw_state),
-                    raw_state=raw_state,
-                    size=_int(f, "size", "transferencia", 0),
-                    bytes_transferred=_int(f, "bytesTransferred", "transferencia", 0),
-                ))
+        return _parse_transfers(self._json(resp, "descargas"))
+
+    def uploads(self) -> tuple[Transfer, ...]:
+        """Lo que otros usuarios están bajando de ti."""
+        users = _list(self._json(self._request("GET", "/transfers/uploads"), "subidas"), "subidas")
+        return tuple(t for u in users for t in _parse_transfers(u))
+
+    def is_online(self, username: str) -> bool:
+        path = f"/users/{quote(username, safe='')}/status"
+        try:
+            data = _obj(self._json(self._request("GET", path), "estado"), "estado")
+        except SlskdNotFoundError:
+            return False
+        return str(data.get("presence", "")).casefold() in ("online", "away")
+
+    def browse(self, username: str) -> tuple[RemoteFile, ...]:
+        """Todos los archivos que comparte un usuario, con su ruta completa."""
+        path = f"/users/{quote(username, safe='')}/browse"
+        data = _obj(self._json(self._request("GET", path, retry_server_errors=False, timeout=120.0), "carpetas"),
+                    "carpetas")
+        out: list[RemoteFile] = []
+        for raw in _list(data.get("directories", []), "carpetas.directories"):
+            folder = _obj(raw, "carpeta")
+            name = _str(folder, "name", "carpeta")
+            for item in _list(folder.get("files", []), "carpeta.files"):
+                f = _parse_file(item, locked=False)
+                if f is not None:
+                    out.append(replace(f, filename=f"{name}\\{f.basename}"))
         return tuple(out)
 
     def cancel_download(self, username: str, transfer_id: str) -> None:

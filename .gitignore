@@ -14,6 +14,7 @@ dist/
 # Listas personales
 /*.txt
 !/ejemplo.txt
+!/lista_prueba_50.txt
 !/requirements*.txt
 
 # Python

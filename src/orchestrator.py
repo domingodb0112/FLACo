@@ -70,6 +70,19 @@ AudioChecker = Callable[[Path], AudioReport]
 
 
 @dataclass(frozen=True)
+class Step:
+    """Avance de una pista para la interfaz. kind: find, get, check, progress o info."""
+
+    kind: str
+    text: str = ""
+    done: int = 0
+    size: int = 0
+
+
+Notify = Callable[[Track, Step], None]
+
+
+@dataclass(frozen=True)
 class OrchestratorConfig:
     min_search_interval_sec: float = 15.0
     search_poll_sec: float = 2.0
@@ -128,9 +141,18 @@ class Orchestrator:
     # MP3 que ya tienes (biblioteca o musica/): si no aparece FLAC real, no se baja otro MP3.
     lossy_lookup: OwnedLookup | None = None
     config: OrchestratorConfig = field(default_factory=OrchestratorConfig)
+    notify: Notify | None = None
     _last_search_at: float | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _rate_lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def stop(self) -> None:
+        """Detiene el lote desde otro hilo; lo que no terminó queda pendiente."""
+        self._stop.set()
+
+    def _tell(self, track: Track, kind: str, text: str = "", *, done: int = 0, size: int = 0) -> None:
+        if self.notify is not None:
+            self.notify(track, Step(kind, text, done, size))
 
     # --- Lote ---
 
@@ -188,6 +210,8 @@ class Orchestrator:
             for i, track in enumerate(todo, start=1):
                 while len(searching) >= s or len(downloading) >= n:
                     pump(block=True)
+                if self._stop.is_set():
+                    break
                 searching[search_pool.submit(self._search_phase, i, total, track)] = track
                 pump(block=False)
             while searching or downloading:
@@ -315,6 +339,7 @@ class Orchestrator:
                 log.info("   [%s] descargada: %s", track.title, result.path)
                 return status
             log.info("   [%s] falló: %s", track.title, result.reason)
+            self._tell(track, "info", result.reason)
             reasons.append(f"{cand.username}: {result.reason}")
             if result.fake_path is not None and kept_fake is None:
                 kept_fake = (cand, result.fake_path, result.reason)
@@ -342,6 +367,7 @@ class Orchestrator:
                     log.info("   [%s] sin FLAC; se guardó MP3: %s", track.title, result.path)
                     return TrackStatus.LOW_QUALITY
                 log.info("   [%s] falló: %s", track.title, result.reason)
+                self._tell(track, "info", result.reason)
                 reasons.append(f"{cand.username} (MP3): {result.reason}")
 
         self.store.record(track, TrackStatus.FAILED, reason="; ".join(reasons))
@@ -356,6 +382,8 @@ class Orchestrator:
         inicios nunca quedan a menos de min_search_interval_sec.
         """
         while True:
+            if self._stop.is_set():
+                raise _Stopped
             with self._rate_lock:
                 remaining = 0.0
                 if self._last_search_at is not None:
@@ -384,6 +412,7 @@ class Orchestrator:
             label = "buscando" if i < len(plan.passes) else "búsqueda de respaldo"
             search_id = self._start_search(query)
             log.info("   %s: %s", label, query)
+            self._tell(track, "find", f"Buscando: {query}")
             try:
                 started = self.monotonic()
                 while True:
@@ -403,6 +432,8 @@ class Orchestrator:
                     lossy.setdefault((c.username, c.file.filename), c)
             log.info("   [%s] %d peers respondieron, %d candidatos FLAC%s", track.title, len(responses),
                      len(candidates), f", {len(lossy)} MP3" if self.config.best_effort else "")
+            extra = f", {len(lossy)} en MP3" if self.config.best_effort else ""
+            self._tell(track, "info", f"{len(responses)} usuarios respondieron: {len(candidates)} en FLAC{extra}")
             if candidates:
                 return candidates, tuple(sorted(lossy.values(), key=Candidate.sort_key))
         return (), tuple(sorted(lossy.values(), key=Candidate.sort_key))
@@ -454,7 +485,8 @@ class Orchestrator:
         projected_total = elapsed + (transfer.size - transfer.bytes_transferred) / speed
         return projected_total > self.config.max_transfer_sec
 
-    def _wait_transfer(self, cand: Candidate, *, allow_slow_cutoff: bool = False) -> AttemptResult:
+    def _wait_transfer(self, cand: Candidate, *, allow_slow_cutoff: bool = False,
+                       track: Track | None = None) -> AttemptResult:
         started = last_progress = self.monotonic()
         last_bytes = -1
         transfer: Transfer | None = None
@@ -479,6 +511,8 @@ class Orchestrator:
                     return AttemptResult(False, f"transferencia terminó en {transfer.raw_state}")
                 if progress_since is None:
                     progress_since, bytes_at_start = now, transfer.bytes_transferred
+                if track is not None:
+                    self._tell(track, "progress", done=transfer.bytes_transferred, size=transfer.size)
                 if transfer.bytes_transferred > last_bytes:
                     last_bytes, last_progress = transfer.bytes_transferred, now
                 elif now - last_progress > self.config.stall_timeout_sec:
@@ -493,15 +527,18 @@ class Orchestrator:
 
     def _download(self, track: Track, cand: Candidate, *, allow_slow_cutoff: bool = False) -> AttemptResult:
         before = self._snapshot()
+        self._tell(track, "get", f"Elegido: {cand.file.extension.upper()} de {cand.file.size / 1e6:.0f} MB, "
+                   f"de {cand.username}", size=cand.file.size)
         try:
             self.client.enqueue_download(cand.username, cand.file)
         except (SlskdConnectionError, SlskdAuthError):
             raise
         except SlskdError as exc:
             return AttemptResult(False, f"no se pudo encolar: {exc}")
-        waited = self._wait_transfer(cand, allow_slow_cutoff=allow_slow_cutoff)
+        waited = self._wait_transfer(cand, allow_slow_cutoff=allow_slow_cutoff, track=track)
         if not waited.ok:
             return waited
+        self._tell(track, "check", "Descarga completa, revisando calidad")
         path = self._locate(cand.file, before)
         if path is None or path.stat().st_size == 0:
             return AttemptResult(False, "slskd dijo completada pero el archivo no está o pesa 0 B")

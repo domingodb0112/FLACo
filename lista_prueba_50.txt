@@ -1,0 +1,83 @@
+LISTA DE PRUEBA: 50 canciones
+
+==================================================
+1) CUMBIA
+==================================================
+   1. Guaracha Sabrosona — ALBERTO PEDRAZA
+   2. Amor Regresa — Los Askis
+   3. El Listón De Tu Pelo — Los Angeles Azules
+   4. Echarme Al Olvido — Grupo Cañaveral De Humberto Pabón
+   5. Tonta — Grupo Mojado
+   6. Mi Cucú — La Sonora Dinamita
+   7. Amor Sin Primavera — Los Yaguaru
+
+==================================================
+2) ELECTRONICA
+==================================================
+   8. Mola — Mython
+   9. nyc in 1940 — Berlioz
+   10. Fusillade — Ush
+   11. NIMBUS — Vieze Asbak
+   12. Conchord — Manuel Tur
+   13. Portal Liquid — Milton Bradley
+   14. Out Of Control — Granada
+
+==================================================
+3) POP DANCE
+==================================================
+   15. Don’t Stop The Party — The Black Eyed Peas
+   16. Illusion — Dua Lipa
+   17. Beauty And A Beat — Justin Bieber
+   18. I Gotta Feeling — The Black Eyed Peas
+   19. Tongue Tied — Grouplove
+   20. Starships — Nicki Minaj
+
+==================================================
+4) REGGAETON
+==================================================
+   21. Una Noche en Medellín — Cris MJ
+   22. Downtown — Anitta
+   23. AM Remix — Nio Garcia
+   24. Reggaeton Champagne — Bellakath
+   25. Otra Noche en Miami — Bad Bunny
+   26. Gatita — Bellakath
+
+==================================================
+5) REGIONAL MEXICANO
+==================================================
+   27. daño — Peso Pluma
+   28. putielegante — Peso Pluma
+   29. Amigos No — Oscar Maydon
+   30. ME VALE V — Tito Double P
+   31. Quién Es Usted — Sergio Vega 'El Shaka'
+   32. Playa Sola — Los Invasores De Nuevo León
+
+==================================================
+6) ROCK
+==================================================
+   33. Luz De Dia — Enanitos Verdes
+   34. Welcome To The Jungle — Guns N' Roses
+   35. En algún lugar — Duncan Dhu
+   36. Triste canción — El Tri
+   37. Amores Lejanos — Enanitos Verdes
+   38. Knockin' On Heaven's Door — Guns N' Roses
+
+==================================================
+7) SALSA
+==================================================
+   39. Plantación Adentro — Rubén Blades
+   40. Mía — Eddie Santiago
+   41. Gitana — Willie Colón
+   42. Emborrachame De Amor — Héctor Lavoe
+   43. Hazme Olvidarla — Willie Gonzalez
+   44. Quiero Morir En Tu Piel — Willie Gonzalez
+
+==================================================
+8) VARIOS
+==================================================
+   45. Mentiras — Los Amigos Invisibles
+   46. Loba — Shakira
+   47. La Carencia — Panteón Rococó
+   48. Besos al Aire — 3BallMTY
+   49. Fiesta Pagana — Mägo de Oz
+   50. Ya Lo Veía Venir — Moderatto

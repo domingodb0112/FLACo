@@ -118,12 +118,17 @@ def free_port(preferred: int = 0, host: str = "127.0.0.1") -> int:
     raise OSError("no hay puertos libres")
 
 
-def validate(username: str, password: str) -> Account:
+def valid_username(username: str) -> str:
     name = username.strip()
-    if not name or not password:
-        raise LoginError("Escribe tu usuario y tu contraseña.")
-    if len(name) > 30 or not name.isascii() or not name.isprintable():
+    if not name or len(name) > 30 or not name.isascii() or not name.isprintable():
         raise LoginError("El usuario admite hasta 30 letras, números o símbolos, sin acentos ni ñ.")
+    return name
+
+
+def validate(username: str, password: str) -> Account:
+    if not username.strip() or not password:
+        raise LoginError("Escribe tu usuario y tu contraseña.")
+    name = valid_username(username)
     if "\0" in password:
         raise LoginError("La contraseña tiene un carácter no válido.")
     return Account(name, password)
@@ -136,6 +141,7 @@ class AccountStore:
                  unprotect: Callable[[bytes], str] = winsec.unprotect) -> None:
         self._path = data_dir / "cuenta.json"
         self._folders = data_dir / "carpetas.json"
+        self._friends = data_dir / "amigos.json"
         self._protect, self._unprotect = protect, unprotect
 
     @staticmethod
@@ -167,6 +173,12 @@ class AccountStore:
     def forget(self) -> None:
         self._path.unlink(missing_ok=True)
 
+    def friends(self) -> tuple[str, ...]:
+        return tuple(f for f in self._read(self._friends).get("amigos", "").split("\n") if f)
+
+    def set_friends(self, friends: Iterable[str]) -> None:
+        self._write(self._friends, {"amigos": "\n".join(dict.fromkeys(friends))})
+
     def folder(self, name: str) -> Path | None:
         value = self._read(self._folders).get(name)
         return Path(value) if value else None
@@ -177,6 +189,30 @@ class AccountStore:
         if path is not None:
             data[name] = str(path)
         self._write(self._folders, data)
+
+
+def upload_rules(friends: tuple[str, ...]) -> str:
+    """slskd.yml (sin datos secretos): quien no comparte nada cae en 'leechers', con 30 archivos al
+    día; los amigos van en un grupo propio, con prioridad y sin esos límites."""
+    if not friends:
+        return "# Generado por FLACo. Agrega amigos desde la app.\n"
+    limit = "files: 1000000, megabytes: 100000000"
+    members = "".join(f"          - {json.dumps(f)}\n" for f in friends)
+    return f"""# Generado por FLACo; se reescribe al cambiar la lista de amigos.
+transfers:
+  groups:
+    user_defined:
+      amigos:
+        upload:
+          priority: 1
+          strategy: roundrobin
+          slots: 10
+          limits:
+            queued: {{{limit}}}
+            daily: {{{limit}, failures: 1000000}}
+            weekly: {{{limit}, failures: 1000000}}
+        members:
+{members}"""
 
 
 ProcessFactory = Callable[[Path, Path, Mapping[str, str]], ServerProcess]
@@ -200,6 +236,7 @@ class Session:
         self._api: StatusClient | None = None
         self._account: Account | None = None
         self._remember = False
+        self._endpoint: tuple[str, str] | None = None
         self._problem: str | None = None
         self._signal = threading.Event()
 
@@ -248,6 +285,15 @@ class Session:
             if process is not None:
                 process.stop()
 
+    def endpoint(self) -> tuple[str, str] | None:
+        """(url, clave) de slskd si hay sesión iniciada; no espera a un inicio de sesión en curso."""
+        return self._endpoint if self._account is not None else None
+
+    def apply_friends(self) -> None:
+        """slskd vigila su configuración: el cambio se aplica sin cortar las transferencias."""
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        (self._data_dir / "slskd.yml").write_text(upload_rules(self._store.friends()), encoding="utf-8")
+
     def status(self) -> Status:
         with self._lock:
             if self._account is None or self._api is None or self._process is None:
@@ -289,6 +335,7 @@ class Session:
         others = self._other_clients()
         if others:
             raise LoginError(MSG_OTHER_CLIENT.format(name=others[0].removesuffix(".exe")))
+        self.apply_friends()
         port, key = free_port(), secrets.token_urlsafe(32)
         self._problem, self._signal = None, threading.Event()
         try:
@@ -296,7 +343,8 @@ class Session:
         except OSError as exc:
             log.error("slskd no arrancó: %s", exc)
             raise LoginError(MSG_CRASH) from exc
-        self._api = self._client_factory(f"http://127.0.0.1:{port}", key)
+        self._endpoint = (f"http://127.0.0.1:{port}", key)
+        self._api = self._client_factory(*self._endpoint)
         threading.Thread(target=self._read, args=(self._process, self._signal), daemon=True).start()
 
     def _read(self, process: ServerProcess, signal: threading.Event) -> None:

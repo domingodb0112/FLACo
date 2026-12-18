@@ -1,4 +1,4 @@
-"""Ventana de escritorio de FLACo. El inicio de sesión es real; las descargas aún son de ejemplo.
+"""Ventana de escritorio de FLACo.
 
 Uso:  python app/flaco.py
       python app/flaco.py --autoprueba resultado.txt   (comprueba interfaz y slskd sin conectarse)
@@ -10,7 +10,7 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import webview
@@ -21,7 +21,9 @@ ROOT = Path(sys.executable).parent if FROZEN else HERE.parent
 if not FROZEN:
     sys.path.insert(0, str(ROOT))
 
-from src.session import AccountStore, LoginError, Session  # noqa: E402
+from src.downloads import DownloadManager, read_list  # noqa: E402
+from src.session import AccountStore, LoginError, Session, valid_username  # noqa: E402
+from src.slskd_client import SlskdClient, SlskdConnectionError, SlskdError  # noqa: E402
 
 UI = (Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE) / "ui" / "index.html"
 SLSKD = ROOT / "slskd" / "slskd.exe"
@@ -34,16 +36,26 @@ CHECK_JS = """(() => {
 })()"""
 
 
+def output_folder(store: AccountStore) -> Path:
+    return store.folder("descargas") or Path.home() / "Music" / "FLACo"
+
+
+def work_client(session: Session) -> SlskdClient | None:
+    endpoint = session.endpoint()
+    return SlskdClient(*endpoint, timeout=30.0) if endpoint else None
+
+
 class Api:
     """Funciones que la interfaz puede llamar. Los atributos van con _ para que no se expongan."""
 
-    def __init__(self, session: Session, store: AccountStore) -> None:
-        self._session, self._store = session, store
+    def __init__(self, session: Session, store: AccountStore, manager: DownloadManager) -> None:
+        self._session, self._store, self._manager = session, store, manager
         self._window: webview.Window | None = None
 
     def inicio(self) -> dict[str, object]:
         account = self._store.load()
-        return {"usuario": account.username if account else None, **self._folders()}
+        return {"usuario": account.username if account else None, "amigos": list(self._store.friends()),
+                **self._folders()}
 
     def entrar(self, usuario: str, clave: str, recordar: bool) -> dict[str, object]:
         return self._try(lambda: self._session.login(usuario, clave, remember=recordar is True))
@@ -71,14 +83,109 @@ class Api:
         self._store.set_folder("compartir", None)
         return self._apply("compartir")
 
+    # --- Descargas ---
+
+    def leer(self, texto: str) -> dict[str, object]:
+        r = read_list(texto, "lista")
+        first = [{"t": t.title, "a": ", ".join(t.artists)} for t in r.tracks[:6]]
+        return {"total": len(r.tracks), "malas": len(r.warnings), "primeras": first}
+
+    def agregar(self, texto: str, nombre: str, mp3: bool, amigo: str) -> dict[str, object]:
+        return self._count(lambda: self._manager.add_list(texto, nombre, best_effort=mp3 is True, friend=amigo))
+
+    def cambios(self, desde: int) -> dict[str, object]:
+        return self._manager.changes(desde)
+
+    def pausar(self, si: bool) -> None:
+        self._manager.pause(si is True)
+
+    def reintentar(self) -> None:
+        self._manager.retry()
+
+    def abrir_carpeta(self) -> None:
+        folder = self._output()
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(folder)
+
+    # --- Amigos ---
+
+    def ver_amigo(self, usuario: str) -> dict[str, object]:
+        def look() -> dict[str, object]:
+            name = valid_username(usuario)
+            client = self._client()
+            if client is None:
+                raise SlskdConnectionError("sin conexión")
+            try:
+                if not client.is_online(name):
+                    raise LoginError(f"{name} no está conectado. Revisa que el usuario esté bien escrito "
+                                     "y que tenga FLACo abierto.")
+            finally:
+                client.close()
+            groups = self._manager.browse(name)
+            if not groups:
+                raise LoginError(f"{name} está conectado, pero no comparte música todavía.")
+            return {"usuario": name, "carpetas": groups}
+        return self._friendly(look)
+
+    def bajar_amigo(self, usuario: str, carpetas: list[str]) -> dict[str, object]:
+        return self._count(lambda: self._manager.add_folders(usuario, carpetas))
+
+    def agregar_amigo(self, usuario: str) -> dict[str, object]:
+        def add() -> dict[str, object]:
+            return self._friends((*self._store.friends(), valid_username(usuario)))
+        return self._friendly(add)
+
+    def quitar_amigo(self, usuario: str) -> dict[str, object]:
+        return self._friendly(lambda: self._friends(f for f in self._store.friends() if f != usuario))
+
+    def subidas(self) -> list[dict[str, object]]:
+        client = self._client()
+        if client is None:
+            return []
+        try:
+            active = [t for t in client.uploads() if not t.state.is_terminal]
+        except SlskdError:
+            return []
+        finally:
+            client.close()
+        active.sort(key=lambda t: -t.bytes_transferred)
+        return [{"t": t.filename.replace("/", "\\").rsplit("\\", 1)[-1], "a": t.username,
+                 "p": t.bytes_transferred * 100 // t.size if t.size else 0} for t in active[:30]]
+
+    def _friends(self, names: Iterable[str]) -> dict[str, object]:
+        self._store.set_friends(names)
+        self._session.apply_friends()
+        return {"amigos": list(self._store.friends())}
+
+    def _client(self) -> SlskdClient | None:
+        return work_client(self._session)
+
+    def _count(self, action: Callable[[], int]) -> dict[str, object]:
+        return self._friendly(lambda: {"nuevas": action()})
+
+    def _friendly(self, action: Callable[[], dict[str, object]]) -> dict[str, object]:
+        try:
+            return {"ok": True, **action()}
+        except LoginError as exc:
+            return {"ok": False, "error": str(exc)}
+        except SlskdError as exc:
+            logging.getLogger("flaco").warning("%s", exc)
+            return {"ok": False, "error": "No se pudo leer la carpeta de tu amigo. Puede que su módem bloquee la "
+                                          "conexión; inténtenlo de nuevo en un momento."}
+        except Exception:
+            logging.getLogger("flaco").exception("error inesperado")
+            return {"ok": False, "error": "Ocurrió un error inesperado. Inténtalo de nuevo."}
+
+    def _output(self) -> Path:
+        return output_folder(self._store)
+
     def _apply(self, which: str) -> dict[str, object]:
         result = self._try(self._session.restart) if which == "compartir" else {"ok": True}
         return {**result, **self._folders()}
 
     def _folders(self) -> dict[str, object]:
-        downloads = self._store.folder("descargas") or Path.home() / "Music" / "FLACo"
         share = self._store.folder("compartir")
-        return {"descargas": str(downloads), "compartir": str(share) if share else None}
+        return {"descargas": str(self._output()), "compartir": str(share) if share else None}
 
     def _try(self, action: Callable[[], str | None]) -> dict[str, object]:
         try:
@@ -88,6 +195,21 @@ class Api:
         except Exception:
             logging.getLogger("flaco").exception("error inesperado")
             return {"ok": False, "error": "Ocurrió un error inesperado. Cierra FLACo y vuelve a abrirlo."}
+
+
+def audio_test(path: Path) -> str:
+    """Comprueba que las librerías de audio vienen incluidas en la app instalada."""
+    import numpy as np
+    import soundfile as sf
+
+    from src.audio_check import Verdict, check_flac
+    noise = np.random.default_rng(1).normal(0, 0.1, 44100 * 30)
+    sf.write(path, noise, 44100, format="FLAC")
+    try:
+        verdict = check_flac(path).verdict
+    finally:
+        path.unlink()
+    return "audio OK" if verdict is Verdict.REAL else f"audio inesperado: {verdict}"
 
 
 def self_test(out: Path) -> int:
@@ -102,6 +224,7 @@ def self_test(out: Path) -> int:
                 results.append("la interfaz no cargó en 30 s")
             version = subprocess.run([str(SLSKD), "--version"], capture_output=True, text=True, timeout=30,
                                      creationflags=subprocess.CREATE_NO_WINDOW, check=False).stdout
+            results.append(audio_test(out.with_suffix(".flac")))
             results.append("slskd 0.26.2" if "0.26.2" in version else f"slskd inesperado: {version!r}")
         except Exception as exc:
             results.append(repr(exc))
@@ -109,7 +232,7 @@ def self_test(out: Path) -> int:
             window.destroy()
 
     webview.start(check)
-    ok = results == ["FLACo|5", "slskd 0.26.2"]
+    ok = results == ["FLACo|5", "audio OK", "slskd 0.26.2"]
     out.write_text(f"{'OK' if ok else 'FALLA'} {results}", encoding="utf-8")
     return 0 if ok else 1
 
@@ -122,11 +245,15 @@ def main(argv: list[str]) -> int:
                         format="%(asctime)s %(levelname)s %(message)s")
     store = AccountStore(DATA)
     session = Session(exe=SLSKD, data_dir=DATA / "slskd", store=store)
-    api = Api(session, store)
+    manager = DownloadManager(connect=lambda: work_client(session), output_dir=lambda: output_folder(store),
+                              incoming=DATA / "slskd" / "descargas", state_dir=DATA / "cola")
+    api = Api(session, store, manager)
     api._window = webview.create_window("FLACo", str(UI), js_api=api, width=1120, height=800, min_size=(760, 560))
+    manager.start()
     try:
         webview.start()
     finally:
+        manager.close()
         session.stop()
     return 0
 

@@ -2,7 +2,7 @@
 
 Descarga listas de canciones en FLAC desde Soulseek. Le das un `.txt` con títulos y artistas, y busca cada canción, elige el mejor archivo, comprueba que el FLAC no sea un MP3 convertido y guarda el avance para continuar después.
 
-> **Estado:** el descargador por línea de comandos funciona. La app de escritorio está en desarrollo: el inicio de sesión ya es real, pero las descargas y "Música de un amigo" todavía muestran datos simulados.
+> **Estado:** el descargador por línea de comandos funciona. La app de escritorio está en fase de prueba: ya inicia sesión, descarga listas y baja la música de un amigo.
 
 ## Instalador de Windows
 
@@ -65,9 +65,12 @@ Cierra cualquier otro cliente de Soulseek (solo se permite una sesión por cuent
 
 La música queda en `musica\` y los reportes de faltantes en `state\`.
 
-## Ver el prototipo de la app
+## Bajar la música de un amigo
 
-Abre `app\ui\index.html` en el navegador. No se conecta a nada.
+1. **Quien comparte:** en **Ajustes** elige la carpeta que comparte, en **Música de un amigo** escribe el usuario de su amigo y pulsa **Agregar amigo**, y deja FLACo abierto. Sin ese paso, Soulseek limita mucho a quien no comparte nada.
+2. **Quien descarga:** en **Música de un amigo** escribe el usuario y pulsa **Ver su música**. También puede pegar una lista en **Agregar canciones** y elegir **Buscar en: La música de...**
+
+Si no logran conectarse, al menos uno debe permitir FLACo (slskd) en el firewall y abrir el puerto TCP 50300 en su módem.
 
 ## Construir el instalador
 
