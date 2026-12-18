@@ -14,7 +14,7 @@ Necesita Windows 10 (1809) u 11 de 64 bits. **No hace falta instalar Python ni s
 
 ### Si usas VPN, desactívala
 
-Antes de abrir FLACo, **desactiva tu VPN**. Con la VPN encendida, las descargas suelen ser más lentas y lo más probable es que no puedas conectarte con un amigo. Para bajar música entre ustedes, los dos deben tenerla desactivada.
+Antes de abrir FLACo, **desactiva tu VPN**. Con la VPN encendida, las descargas son más lentas y **no podrás conectarte con un amigo**. Para bajar música entre ustedes, los dos deben tenerla desactivada.
 
 ### Si Windows muestra una alerta
 
@@ -78,7 +78,7 @@ La música queda en `musica\` y los reportes de faltantes en `state\`.
 1. **Quien comparte:** en **Ajustes** elige la carpeta que comparte, en **Música de un amigo** escribe el usuario de su amigo y pulsa **Agregar amigo**, y deja FLACo abierto. Sin ese paso, Soulseek limita mucho a quien no comparte nada.
 2. **Quien descarga:** en **Música de un amigo** escribe el usuario y pulsa **Ver su música**. También puede pegar una lista en **Agregar canciones** y elegir **Buscar en: La música de...**
 
-**Desactiven la VPN los dos** antes de conectarse; con ella encendida, lo más probable es que la conexión falle.
+**Desactiven la VPN los dos** antes de conectarse: con ella encendida, la conexión no funciona.
 
 **No hace falta abrir puertos.** Si sus módems bloquean la conexión normal, FLACo intenta una conexión directa y cifrada (WebRTC). Para eso, los dos deben tener la versión más nueva abierta y haberse agregado como amigos. Cada quien ve la IP del otro, los datos para conectarse viajan por mensaje privado de Soulseek y se consultan servidores STUN de Google y Cloudflare, que no reciben la música. En algunas redes muy restringidas puede no funcionar; ahí queda la opción de abrir el puerto TCP 50300 en el módem de uno de los dos.
 
