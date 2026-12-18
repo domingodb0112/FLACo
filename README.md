@@ -2,9 +2,28 @@
 
 Descarga listas de canciones en FLAC desde Soulseek. Le das un `.txt` con títulos y artistas, y busca cada canción, elige el mejor archivo, comprueba que el FLAC no sea un MP3 convertido y guarda el avance para continuar después.
 
-> **Estado:** el descargador por línea de comandos funciona. La app de escritorio (`app/`) es por ahora un prototipo visual con datos simulados.
+> **Estado:** el descargador por línea de comandos funciona. La app de escritorio y su instalador son por ahora una demostración: abren la interfaz con datos simulados, sin descargar música.
 
-## Requisitos
+## Instalador de Windows
+
+`FLACo-Setup.exe` aún no está publicado; aparecerá en [Releases](https://github.com/domingodb0112/FLACo/releases). Necesita Windows 10 (1809) u 11 de 64 bits. **No hace falta instalar Python ni slskd**: ya vienen incluidos, y no modifica el Python que tengas. Si falta Microsoft WebView2, el instalador lo descarga, así que necesitas internet.
+
+### Si Windows muestra una alerta
+
+El instalador no tiene firma digital, por lo que Windows puede mostrar **"Windows protegió su PC"**. Antes de continuar:
+
+1. Comprueba que lo descargaste de la página de Releases de este repositorio.
+2. Compara su huella con la publicada en esa misma página:
+
+   ```powershell
+   Get-FileHash .\FLACo-Setup.exe
+   ```
+
+3. Si coincide, pulsa **Más información** y luego **Ejecutar de todas formas**.
+
+Si tu antivirus lo bloquea y la huella coincide, permite solo ese archivo. En Seguridad de Windows: **Protección contra virus y amenazas > Historial de protección**, elige el aviso y, en **Acciones**, pulsa **Permitir** o **Restaurar**. **No desactives el antivirus.** Si la huella no coincide, borra el archivo. Si tienes dudas, abre un [issue](https://github.com/domingodb0112/FLACo/issues) con el nombre de la amenaza detectada.
+
+## Requisitos del descargador por comandos
 
 - Windows y Python 3.12 o posterior
 - [slskd](https://github.com/slskd/slskd/releases) para Windows (probado con 0.26.2)
@@ -50,6 +69,10 @@ La música queda en `musica\` y los reportes de faltantes en `state\`.
 
 Abre `app\ui\index.html` en el navegador. No se conecta a nada.
 
+## Construir el instalador
+
+`installer\build.ps1` genera `dist\FLACo-Setup.exe`, e `installer\test.ps1` lo instala, comprueba que la app abra y lo desinstala. Los requisitos están al inicio de `build.ps1`.
+
 ## Desarrollo
 
 ```powershell
@@ -63,4 +86,4 @@ Abre `app\ui\index.html` en el navegador. No se conecta a nada.
 - La carpeta que compartes es visible para todos los usuarios de Soulseek.
 - Descarga y comparte solo contenido para el que tengas derecho, según las leyes de tu país.
 
-Este proyecto no está afiliado a Soulseek ni a slskd. slskd es un programa aparte, con licencia AGPL-3.0, y no se incluye aquí.
+Este proyecto no está afiliado a Soulseek ni a slskd. slskd es un programa aparte, con licencia AGPL-3.0. Este repositorio no lo contiene; el instalador incluye la versión oficial sin modificar, con su licencia y el enlace a su código fuente.

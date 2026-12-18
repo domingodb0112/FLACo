@@ -8,6 +8,7 @@ slskd/
 downloads/
 musica/
 state/
+dist/
 *.csv
 
 # Listas personales
