@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLACo</title>
+<style>
+:root{color-scheme:dark;--own:#8fa8f0;--bg:#1b1820;--side:#141118;--card:#262230;--line:#3a3446;--text:#f4f0f7;--soft:#b3aabf;--mango:#ffb347;--ink:#2a1a00;--ok:#62d6b4;--warn:#f2cf63;--bad:#ff8a80}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100vh;display:flex;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--mango);outline-offset:2px}
+h1{font-size:26px;line-height:1.2;margin:0 0 4px;font-weight:650}
+p{margin:0}.soft{color:var(--soft)}.num{font-variant-numeric:tabular-nums}
+nav{width:216px;flex:none;background:var(--side);padding:22px 12px;display:flex;flex-direction:column;gap:4px}
+nav b{padding:0 12px 18px;font-size:17px}
+nav button{background:none;border:0;border-radius:8px;padding:10px 12px;text-align:left;cursor:pointer;color:var(--soft);display:flex;justify-content:space-between}
+nav button:hover{background:var(--card)}
+nav button[aria-current=page]{background:var(--card);color:var(--text);font-weight:600}
+.conn{margin-top:auto;padding:12px;font-size:13px;color:var(--soft)}
+.conn strong{display:block;color:var(--ok)}
+main{flex:1;min-width:0;overflow:auto;padding:30px 36px 40px}
+section{max-width:980px;margin:auto}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 16px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--soft)}
+.btn.main{background:var(--mango);border-color:var(--mango);color:var(--ink);font-weight:650}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+textarea,input[type=text],input[type=password],input[type=search],select{width:100%;background:var(--side);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea{height:300px;resize:vertical;line-height:1.7}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.drop{outline:2px dashed var(--mango);outline-offset:4px}
+.list{border-top:1px solid var(--line)}
+.song{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:18px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line)}
+.song p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song .t{font-weight:600}
+.st{font-size:13px;text-align:right}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;background:var(--mango);transition:width .4s}
+.total{background:var(--card);border-radius:12px;padding:18px 20px;margin-bottom:20px}
+.total .bar{height:10px;border-radius:5px;margin-top:10px}
+.seg{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:12px 0}
+.seg i{transition:width .4s}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:7px}
+.item{border-bottom:1px solid var(--line)}
+.item>button{width:100%;background:none;border:0;text-align:left;cursor:pointer}
+.item .song{border:0}.item>button:hover{background:var(--card)}
+.log{list-style:none;margin:0 4px 14px;padding:12px 16px;background:var(--side);border-radius:8px;font-size:14px}
+.log li{display:grid;grid-template-columns:74px minmax(0,1fr);padding:3px 0;overflow-wrap:anywhere}
+.log time{color:var(--soft)}
+h2{font-size:18px;margin:32px 0 10px}
+.chip{border:1px solid var(--line);background:none;border-radius:99px;padding:6px 14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.folder{display:grid;grid-template-columns:24px minmax(0,1fr) 110px 90px;gap:12px;padding:11px 4px;border-bottom:1px solid var(--line);align-items:center;cursor:pointer}
+.folder span:nth-last-child(-n+2){text-align:right;color:var(--soft)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--mango);margin:0}
+.foot{position:sticky;bottom:-40px;background:var(--bg);padding:16px 4px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+label.f{display:block;margin-bottom:16px}label.f>span{display:block;font-weight:600;margin-bottom:5px}
+label.f small{color:var(--soft);display:block;margin-top:4px}
+.pick{display:flex;gap:8px}
+#wiz{position:fixed;inset:0;background:var(--side);display:grid;place-items:center;overflow:auto;padding:24px;z-index:5}
+#wiz form{width:min(500px,100%);background:var(--bg);border-radius:16px;padding:32px}
+#wiz h1{margin-bottom:6px}#wiz .soft{margin-bottom:22px}
+#demo{position:fixed;right:14px;bottom:12px;background:var(--warn);color:#2a2200;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:600;z-index:9;pointer-events:none}
+@media(max-width:780px){nav{width:150px}main{padding:22px 18px}.two{grid-template-columns:1fr}.song{grid-template-columns:minmax(0,1fr) 130px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<nav aria-label="Secciones">
+  <b>FLACo</b>
+  <button data-go="add">Agregar canciones</button>
+  <button data-go="down">Descargas <span id="nDown" class="num"></span></button>
+  <button data-go="friend">Música de un amigo</button>
+  <button data-go="conf">Ajustes</button>
+  <div class="conn"><strong>Conectado</strong><span id="who"></span></div>
+</nav>
+<main>
+  <section id="add">
+    <div class="head"><div><h1>Agregar canciones</h1><p class="soft">Una por línea: Título — Artista. También puedes arrastrar un archivo .txt.</p></div></div>
+    <div class="two">
+      <div><textarea id="txt" aria-label="Lista de canciones" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="open">Abrir archivo .txt</button><input type="file" id="file" accept=".txt" hidden></div></div>
+      <div><p id="count" style="font-weight:600;margin-bottom:8px"></p><div class="list" id="preview"></div></div>
+    </div>
+    <div class="foot"><label class="row"><input type="checkbox" id="mp3" checked> Si no hay FLAC, guardar el mejor MP3</label><button class="btn main" id="start">Descargar</button></div>
+  </section>
+
+  <section id="down" hidden>
+    <div class="head"><div><h1>Descargas</h1><p class="soft">Puedes cerrar la app: al volver, continúa donde se quedó.</p></div>
+      <div class="row"><button class="btn" id="folder">Abrir carpeta</button><button class="btn" id="retry">Reintentar faltantes</button><button class="btn main" id="pause">Pausar</button></div></div>
+    <div class="total"><div class="row" style="justify-content:space-between"><p id="sum" class="num" style="font-weight:600"></p><p id="speed" class="num soft"></p></div>
+      <div class="seg" id="seg" role="progressbar" aria-label="Progreso total" aria-valuemin="0" aria-valuemax="100"></div><div class="legend num" id="legend"></div></div>
+    <div class="row" id="filters" style="margin-bottom:14px"></div>
+    <p class="soft" style="margin-bottom:8px">Haz clic en una canción para ver su proceso.</p>
+    <div class="list" id="songs"></div><p class="soft" id="none" hidden style="padding:12px 4px">No hay canciones en este filtro.</p>
+    <h2>Están bajando tu música</h2><div class="list" id="ups"></div>
+  </section>
+
+  <section id="friend" hidden>
+    <div class="head"><div><h1>Música de un amigo</h1><p class="soft">Baja su carpeta compartida directo de su computadora, mientras la tenga encendida.</p></div></div>
+    <form class="row" id="fForm" style="margin-bottom:20px"><input type="text" id="fUser" aria-label="Usuario de Soulseek de tu amigo" placeholder="Usuario exacto de Soulseek" style="flex:1;min-width:220px;width:auto"><button class="btn main">Ver su música</button></form>
+    <div class="row" id="saved" style="margin:-8px 0 20px"></div>
+    <p class="row" style="margin-bottom:22px"><span class="soft">Para que te encuentren, pásales tu usuario:</span> <strong id="me"></strong> <button class="btn" id="copy">Copiar</button></p>
+    <div id="fBox" hidden>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px"><p><strong id="fName"></strong> <span class="ok">en línea</span></p><label class="row"><input type="checkbox" id="all" checked> Seleccionar todo</label></div>
+      <div class="list" id="folders"></div>
+      <div class="foot"><div><p id="fSum" class="num" style="font-weight:600"></p><p class="soft">Las que ya tienes se omiten.</p></div><button class="btn main" id="fGo"></button></div>
+    </div>
+  </section>
+
+  <section id="conf" hidden>
+    <div class="head"><h1>Ajustes</h1></div>
+    <div style="max-width:560px">
+      <label class="f"><span>Cuenta de Soulseek</span><div class="pick"><input type="text" id="cUser" readonly><button class="btn" id="logout">Cambiar</button></div></label>
+      <label class="f"><span>Guardar música en</span><div class="pick"><input type="text" value="Música\Descargas" readonly><button class="btn" data-demo>Elegir</button></div></label>
+      <label class="f"><span>Carpeta que compartes</span><div class="pick"><input type="text" value="Música\Descargas" readonly><button class="btn" data-demo>Elegir</button></div><small>Cualquier usuario de Soulseek puede ver y descargar lo que haya aquí.</small></label>
+      <label class="f"><span>Descargas a la vez</span><select><option>1</option><option selected>3</option><option>5</option></select></label>
+    </div>
+  </section>
+</main>
+
+<div id="wiz"><form>
+  <h1>Entra con tu cuenta</h1><p class="soft">Usa tu propia cuenta de Soulseek. Si no tienes, escribe un usuario nuevo y se crea al entrar.</p>
+  <label class="f"><span>Usuario</span><input type="text" id="u" required autocomplete="off"></label>
+  <label class="f"><span>Contraseña</span><input type="password" id="p" required autocomplete="off"><small>Se guarda solo en esta computadora.</small></label>
+  <label class="f"><span>Guardar música en</span><div class="pick"><input type="text" value="Música\Descargas" readonly><button type="button" class="btn" data-demo>Elegir</button></div></label>
+  <button class="btn main" style="width:100%">Entrar</button>
+</form></div>
+<div id="demo">Prototipo: datos de ejemplo</div>
+
+<script>
+// PROTOTIPO: nada de esto toca la red ni guarda credenciales. Todo es simulado.
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const S={wait:['En espera','soft'],find:['Buscando','soft'],get:['Descargando',''],check:['Revisando calidad','soft'],flac:['FLAC','ok'],mp3:['MP3 320','warn'],miss:['No encontrada','bad'],fail:['Fallida','bad'],own:['Ya la tenías','soft']};
+const ENDS=[['flac','FLAC','--ok'],['mp3','MP3','--warn'],['miss','No encontradas','--soft'],['fail','Fallidas','--bad'],['own','Ya las tenías','--own']];
+const now=()=>new Date().toLocaleTimeString('es-MX',{hour12:false});
+const mk=(t,a,end)=>({t,a,end,s:'wait',p:0,k:0,log:[[now(),'Agregada a la lista']]});
+let songs=[];
+let paused=false, filter='all';
+const folders=[['Regional Mexicano',412,12.3],['Reggaeton',301,8.9],['Electronica',188,5.8],['Cumbia',121,3.4],['Rock',84,2.5],['Salsa',41,1.2],['Pop Dance',31,.9]].map(([n,c,g])=>({n,c,g,on:true}));
+
+function go(id){$$('main section').forEach(s=>s.hidden=s.id!==id);$$('nav button').forEach(b=>b.dataset.go===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
+$$('nav button').forEach(b=>b.onclick=()=>go(b.dataset.go));
+$$('[data-demo]').forEach(b=>b.onclick=()=>note('Aquí se abrirá el selector de carpetas'));
+function note(m){$('#demo').textContent=m;clearTimeout(note.t);note.t=setTimeout(()=>$('#demo').textContent='Prototipo: datos de ejemplo',2500)}
+
+$('#wiz form').onsubmit=e=>{e.preventDefault();$('#who').textContent=$('#me').textContent=$('#cUser').value=$('#u').value;$('#p').value='';$('#wiz').hidden=true;go('add')};
+$('#logout').onclick=e=>{e.preventDefault();$('#wiz').hidden=false};
+
+const parse=()=>$('#txt').value.split('\n').map(l=>l.replace(/^\s*\d+[.)]\s*/,'').split(/\s+[—–-]\s+/)).filter(x=>x[0]&&x[1]).map(([t,...a])=>({t:t.trim(),a:a.join(' - ').trim()}));
+function songRow(x,right){const r=el('div','song'),d=el('div');d.append(el('p','t',x.t),el('p','soft',x.a));r.append(d,right);return r}
+function preview(){const p=parse(),bad=$('#txt').value.split('\n').filter(l=>l.trim()).length-p.length;
+  $('#count').textContent=p.length+(p.length===1?' canción lista':' canciones listas')+(bad?`, ${bad} sin artista`:'');
+  $('#preview').replaceChildren(...p.slice(0,6).map(x=>songRow(x,el('span','st ok','Lista'))));
+  $('#start').disabled=!p.length;$('#start').textContent=p.length?`Descargar ${p.length}`:'Descargar'}
+$('#txt').value='1. Colgando en Tus Manos — Carlos Baute\n2. La Culebra — Banda Machos\n3. Rosa Pastel — Belanova\n4. El Sinaloense — Faraón de Chicago\n5. Las Nachas — Banda Machos';
+$('#txt').oninput=preview;
+const load=f=>f&&f.text().then(t=>{$('#txt').value=t;preview()});
+$('#open').onclick=()=>$('#file').click();$('#file').onchange=e=>load(e.target.files[0]);
+addEventListener('dragover',e=>{e.preventDefault();$('#txt').classList.add('drop')});
+addEventListener('dragleave',()=>$('#txt').classList.remove('drop'));
+addEventListener('drop',e=>{e.preventDefault();$('#txt').classList.remove('drop');load(e.dataTransfer.files[0])});
+function enqueue(list){const ends=['flac','mp3','fail','miss','own','flac'];songs=[...list.map((x,i)=>mk(x.t,x.a,ends[i%6])),...songs];paused=false;filter='all';go('down');order();draw()}
+$('#start').onclick=()=>{enqueue(parse());$('#txt').value='';preview()};
+
+const done=x=>ENDS.some(e=>e[0]===x.s);
+const say=(x,m)=>x.log.push([now(),m]);
+// Cada canción conserva su fila, para no perder el foco ni lo desplegado al actualizar.
+function node(x){if(x.n)return x.n;const n=x.n=el('div','item'),b=el('button');x.r=el('div');x.l=el('ol','log num');x.l.hidden=true;x.seen=0;
+  b.setAttribute('aria-expanded','false');b.append(songRow(x,x.r));b.onclick=()=>{x.l.hidden=!x.l.hidden;b.setAttribute('aria-expanded',!x.l.hidden)};n.append(b,x.l);return n}
+function order(){$('#songs').replaceChildren(...songs.map(node))}
+const chips=[['all','Todas'],...ENDS].map(([k,l])=>{const b=el('button','chip num');b.onclick=()=>{filter=k;draw()};$('#filters').append(b);return{k,l,b}});
+const segs=ENDS.map(([k,l,c])=>{const i=el('i'),s=el('span');i.style.background=`var(${c})`;s.style.setProperty('--c',`var(${c})`);$('#seg').append(i);$('#legend').append(s);return{k,l,i,s}});
+function draw(){
+  const n=songs.length,d=songs.filter(done).length,cnt=k=>songs.filter(x=>x.s===k).length,act=songs.filter(x=>x.s==='get').length;
+  $('#sum').textContent=n?`${d} de ${n} terminadas, ${Math.round(d/n*100)} %`+(paused&&d<n?' (en pausa)':''):'Aún no hay descargas';
+  $('#speed').textContent=act&&!paused?`${(act*2.4).toFixed(1)} MB/s, faltan unos ${Math.max(1,Math.ceil((n-d)*.4))} min`:'';
+  $('#seg').setAttribute('aria-valuenow',n?Math.round(d/n*100):0);
+  segs.forEach(g=>{const c=cnt(g.k);g.i.style.width=(n?c/n*100:0)+'%';g.s.textContent=`${g.l} ${c}`});
+  chips.forEach(c=>{c.b.textContent=`${c.l} ${c.k==='all'?n:cnt(c.k)}`;c.b.setAttribute('aria-pressed',filter===c.k)});
+  $('#nDown').textContent=n-d||'';$('#pause').textContent=paused?'Continuar':'Pausar';$('#pause').disabled=d===n;
+  $('#retry').disabled=!songs.some(x=>x.s==='miss'||x.s==='fail');
+  let vis=0;songs.forEach(x=>{node(x).hidden=!(filter==='all'||x.s===filter);vis+=!x.n.hidden;
+    x.r.className='st num '+S[x.s][1];x.r.textContent=S[x.s][0]+(x.s==='get'?` ${x.p} %`:'');
+    if(x.s==='get'){const b=el('div','bar'),i=el('i');i.style.width=x.p+'%';b.append(i);x.r.append(b)}
+    for(;x.seen<x.log.length;x.seen++){const li=el('li');li.append(el('time','',x.log[x.seen][0]),el('span','',x.log[x.seen][1]));x.l.append(li)}});
+  $('#none').hidden=vis>0}
+function step(x){
+  if(x.s==='wait'){if(x.end==='own'){x.s='own';say(x,'Ya está en tu biblioteca: se omite');return}x.s='find';x.k=0;say(x,`Buscando: ${x.a} ${x.t}`);return}
+  if(x.s==='find'){x.k++;
+    if(x.end==='miss'){if(x.k===1)say(x,'0 usuarios respondieron');else if(x.k===2)say(x,`Segundo intento, solo con el título: ${x.t}`);else{x.s='miss';say(x,'No apareció en FLAC ni en MP3')}return}
+    if(x.k===1){say(x,x.end==='mp3'?'8 usuarios respondieron: 0 FLAC, 3 MP3':'14 usuarios respondieron: 5 FLAC, 9 MP3');return}
+    say(x,x.end==='mp3'?'Elegido: MP3 de 320 kbps, 8 MB, de usuario_ejemplo':'Elegido: FLAC de 28 MB, de usuario_ejemplo');
+    if(x.end==='fail'){x.s='fail';say(x,'El usuario rechazó la descarga y no hay otra copia');return}
+    x.s='get';x.p=0;say(x,'Descarga iniciada');return}
+  if(x.s==='get'){x.p=Math.min(100,x.p+12+Math.floor(Math.random()*14));if(x.p===100){x.s='check';say(x,'Descarga completa, revisando calidad')}return}
+  if(x.s==='check'){x.s=x.end;say(x,x.end==='flac'?'FLAC real comprobado':'Guardada en MP3 porque no había FLAC');say(x,'Guardada en tu carpeta de música')}}
+$('#pause').onclick=()=>{paused=!paused;draw()};
+$('#retry').onclick=()=>{songs.forEach(x=>{if(x.s==='miss'||x.s==='fail'){x.s='wait';x.p=0;x.end='flac';say(x,'Reintentando')}});paused=false;draw()};
+$('#folder').onclick=()=>note('Aquí se abrirá la carpeta de música');
+setInterval(()=>{if(paused||songs.every(done))return;songs.filter(x=>!done(x)).slice(0,3).forEach(step);draw()},900);
+[['Canción de ejemplo A','amigo_1, Cumbia',64],['Canción de ejemplo B','amigo_1, Cumbia',21]].forEach(([t,a,p])=>{const s=el('div','st num',`Enviando ${p} %`),b=el('div','bar'),i=el('i');i.style.width=p+'%';b.append(i);s.append(b);$('#ups').append(songRow({t,a},s))});
+
+function drawF(){$('#folders').replaceChildren(...folders.map(f=>{const r=el('label','folder'),c=el('input');c.type='checkbox';c.checked=f.on;c.onchange=()=>{f.on=c.checked;sumF()};
+  r.append(c,el('strong','',f.n),el('span','num',f.c+' canciones'),el('span','num',f.g.toFixed(1)+' GB'));return r}));sumF()}
+function sumF(){const o=folders.filter(f=>f.on),c=o.reduce((a,f)=>a+f.c,0),g=o.reduce((a,f)=>a+f.g,0);
+  $('#fSum').textContent=`${c.toLocaleString('es-MX')} canciones, ${g.toFixed(1)} GB`;$('#fGo').textContent=o.length===folders.length?'Descargar todo':'Descargar selección';$('#fGo').disabled=!o.length;
+  $('#all').checked=o.length===folders.length;$('#all').indeterminate=o.length>0&&o.length<folders.length}
+$('#all').onchange=e=>{folders.forEach(f=>f.on=e.target.checked);drawF()};
+$('#fForm').onsubmit=e=>{e.preventDefault();const u=$('#fUser').value.trim();if(!u)return $('#fUser').focus();$('#fName').textContent=u;$('#fBox').hidden=false;if(!friends.includes(u))friends.push(u);drawSaved();drawF()};
+const friends=[];
+function drawSaved(){$('#saved').replaceChildren(...(friends.length?[el('span','soft','Amigos guardados:')]:[]),...friends.map(u=>{const b=el('button','chip',u);b.onclick=()=>{$('#fUser').value=u;$('#fForm').requestSubmit()};return b}))}
+$('#copy').onclick=()=>navigator.clipboard.writeText($('#me').textContent).then(()=>note('Usuario copiado'),()=>note('No se pudo copiar'));
+$('#fGo').onclick=()=>enqueue(folders.filter(f=>f.on).flatMap(f=>[1,2].map(i=>({t:`Canción de ejemplo ${i}`,a:f.n}))));
+
+preview();draw();go('add');
+</script>
+</body>
+</html>

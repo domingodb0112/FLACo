@@ -1,0 +1,25 @@
+# Secretos
+.env
+
+# slskd se descarga aparte (incluye su configuración con contraseña)
+slskd/
+
+# Datos locales
+downloads/
+musica/
+state/
+*.csv
+
+# Listas personales
+/*.txt
+!/ejemplo.txt
+!/requirements*.txt
+
+# Python
+.venv*/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
